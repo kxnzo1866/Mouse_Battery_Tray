@@ -21,7 +21,7 @@ Shows the battery level of a wireless **Pulsar** or **Logitech** mouse in the Wi
 
 ## Settings
 
-Open them with the gear of the details window, or with **Settings…** in the right-click menu. It is a normal window with its own taskbar button and two tabs, **General** and **Styles** (Ctrl+Tab switches between them); closing it does not stop the app. Every change applies at once:
+Open them with the gear of the details window, or with **Settings…** in the right-click menu. It is a normal window with its own taskbar button and three tabs, **General**, **Styles** and **About** (Ctrl+Tab switches between them; the pages scroll when the screen is too small); closing it does not stop the app. Every change applies at once:
 
 | Setting | Tab | Choices |
 | --- | --- | --- |
@@ -33,12 +33,12 @@ Open them with the gear of the details window, or with **Settings…** in the ri
 | Low battery alert | General | On / off, and the threshold (5% to 50%, 15% by default) |
 | Show the percentage on the tray icon | General | Off by default. The battery drawing is kept while charging and when no level is known. |
 | Green icon from / Yellow icon from | General | Levels where the icon turns green (50% by default) and yellow (20% by default); red below. Yellow always stays at least 5 points under green. |
-| Mouse to display | General | Automatic, or one of the detected mice (when several are detected) |
+| Mouse to display | General | Automatic, or one of the detected mice (when several are detected). If the chosen mouse has not been seen since the app started, another detected mouse is shown until it appears. |
 | Read the mouse every | General | 30 s, 1, 2, 5 or 10 min (1 min by default) |
 | Read less often while the level does not change | General | On by default (see [When the mouse is read](#when-the-mouse-is-read)) |
 | Write a diagnostic log | General | Off by default (see [Reporting a problem](#reporting-a-problem)) |
 
-The settings window also has a **Refresh now** button and an **About** section (version, GitHub page, license, and why the level is off while charging).
+The settings window also has a **Refresh now** button and an **About** tab (updates, version, GitHub page, license, and why the level is off while charging).
 
 ### Visual styles
 
@@ -60,6 +60,8 @@ Acrylic needs Windows 10 1803 or later and the Windows transparency effects turn
 - At the interval chosen in the settings.
 - **Every 30 s while charging**, to follow the charge.
 - **Less often while nothing changes** (option on by default): after 3 identical readings the interval doubles, after 6 it is multiplied by 4, up to 15 min. It goes back to normal as soon as the level moves by 2% or more, the mouse is plugged in or out, falls asleep, or gets close to the low battery threshold.
+- **Asleep, not lost**: a mouse that stops answering while its receiver is still plugged in is shown as asleep (Logitech mice: once they have answered since the app started). If it answers but its level cannot be read, "Read error" is shown.
+- **Logitech receivers**: regular readings only ask the mice already found; the other pairing slots are checked every 10 readings, after an event and with **Refresh**.
 - **Right away after an event**, without waiting: the PC wakes up from sleep, the session is unlocked, or a Pulsar / Logitech receiver, cable or Bluetooth mouse is connected or disconnected.
 
 The settings window shows the time of the last reading and of the next one.
@@ -68,7 +70,7 @@ Only one copy of the app runs at a time: launching it again opens the settings w
 
 ### Updates
 
-The **Updates** section shows the current version. **Check for updates** reads the latest release published on this GitHub page (pre-releases are ignored). When a newer version exists, **Install** downloads its installer, checks its SHA-256 fingerprint published by GitHub, closes the app and opens the installer in the app's language. A portable copy is updated in its own folder, a standard installation in its installation folder. Nothing is downloaded or installed without a click and a confirmation.
+The **Updates** section of the **About** tab shows the current version. **Check for updates** reads the latest release published on this GitHub page (pre-releases are ignored). When a newer version exists, **Install** downloads its installer, checks its SHA-256 fingerprint published by GitHub, closes the app and opens the installer in the app's language. A portable copy is updated in its own folder, a standard installation in its installation folder. If GitHub gives no fingerprint for the file, the update is refused. Nothing is downloaded or installed without a click and a confirmation. "Start with Windows" keeps its current setting.
 
 For this to work, each release must have the installer (`MouseBatteryTray-Setup-x.y.z.exe`) attached and a tag like `v1.3.0`.
 
@@ -125,14 +127,14 @@ Attach the output of the diagnostic mode to your report. In PowerShell, from the
 .\MouseBatteryTray.exe --once diag.txt
 ```
 
-The `diag.txt` file lists the detected interfaces and the exchanges with the mouse. It contains no personal information.
+The `diag.txt` file lists the detected interfaces and the exchanges with the mouse. It contains no personal information (your Windows user folder and Bluetooth addresses are masked).
 
 For a problem that comes and goes, turn on **Write a diagnostic log** in the settings instead: every reading is then recorded with the same details, along with the app events (wake from sleep, device plugged in or out, time of the next reading). **Open the folder** shows the log files:
 
 - standard installation: `%LOCALAPPDATA%\MouseBatteryTray\logs`
 - portable version: `logs` folder next to the exe
 
-The log is limited to 3 files of 1 MB (`MouseBatteryTray.log`, `.1.log`, `.2.log`); the oldest is deleted automatically.
+The log is limited to 3 files of 1 MB (`MouseBatteryTray.log`, `.1.log`, `.2.log`); the oldest is deleted automatically. Your Windows user folder and Bluetooth addresses are masked in it. Uninstalling the app deletes the logs.
 
 ## Building from source
 

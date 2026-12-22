@@ -33,14 +33,15 @@ namespace MouseBatteryTray
             if (args.Length > 0 && args[0] == "--once")
             {
                 StringBuilder log = new StringBuilder();
-                List<Reading> list = Devices.ReadAll(log);
+                List<Reading> list = Devices.ReadAll(log, true);
                 log.AppendLine();
                 log.AppendLine(list.Count + " mouse/mice found");
                 foreach (Reading r in list)
                     log.AppendLine("Result: " + r.Name + " | " + r.State + " | " + r.Percent + "% | charging=" + r.Charging +
                                    " | full=" + r.Full + " | " + r.Millivolts + " mV | " + r.Connection + (r.VoltageBased ? " | voltage-based" : ""));
-                if (args.Length > 1) File.WriteAllText(args[1], log.ToString(), Encoding.UTF8);
-                else Console.Write(log.ToString());
+                string text = Logger.Clean(log.ToString());
+                if (args.Length > 1) File.WriteAllText(args[1], text, Encoding.UTF8);
+                else Console.Write(text);
                 return list.Count > 0 ? 0 : 1;
             }
 
@@ -165,9 +166,10 @@ namespace MouseBatteryTray
             }
         }
 
-        // Settings window, both tabs, in every style (light then dark).
+        // Settings window, every tab, in every style (light then dark).
         static void PreviewSettings(string file)
         {
+            const int Tabs = 3;
             List<Bitmap> shots = new List<Bitmap>();
             try
             {
@@ -184,7 +186,7 @@ namespace MouseBatteryTray
                             f.ShowInTaskbar = false;
                             f.Show();
                             Application.DoEvents();
-                            for (int tab = 0; tab < 2; tab++)
+                            for (int tab = 0; tab < Tabs; tab++)
                             {
                                 f.ShowTab(tab);
                                 Application.DoEvents();
@@ -196,9 +198,9 @@ namespace MouseBatteryTray
                     }
                 int h = 0;
                 foreach (Bitmap b in shots) h = Math.Max(h, b.Height);
-                // 6 styles per line (two tabs each), light on the first line, dark on the second.
+                // 6 styles per line (three tabs each), light on the first line, dark on the second.
                 int lineW = 0;
-                for (int i = 0; i < Theme.Styles.Length * 2; i++) lineW += shots[i].Width + 10;
+                for (int i = 0; i < Theme.Styles.Length * Tabs; i++) lineW += shots[i].Width + 10;
                 using (Bitmap sheet = new Bitmap(lineW, 2 * h + 10))
                 {
                     using (Graphics g = Graphics.FromImage(sheet))
@@ -207,9 +209,9 @@ namespace MouseBatteryTray
                         for (int line = 0; line < 2; line++)
                         {
                             int x = 0;
-                            for (int i = 0; i < Theme.Styles.Length * 2; i++)
+                            for (int i = 0; i < Theme.Styles.Length * Tabs; i++)
                             {
-                                Bitmap b = shots[line * Theme.Styles.Length * 2 + i];
+                                Bitmap b = shots[line * Theme.Styles.Length * Tabs + i];
                                 g.DrawImageUnscaled(b, x, line * (h + 10));
                                 x += b.Width + 10;
                             }

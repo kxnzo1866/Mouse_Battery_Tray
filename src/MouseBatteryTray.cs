@@ -25,8 +25,8 @@ using Microsoft.Win32.SafeHandles;
 [assembly: System.Reflection.AssemblyCompany("kxnzo1866")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 kxnzo1866")]
 [assembly: System.Reflection.AssemblyDescription("Battery level of a wireless mouse (Pulsar, Logitech) in the notification area (unofficial project)")]
-[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.6.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.6.1.0")]
 
 namespace MouseBatteryTray
 {
@@ -235,7 +235,8 @@ namespace MouseBatteryTray
             IAsyncResult done = pending;
             pending = null;
             int n = stream.EndRead(done);
-            return n > 0 ? pendingBuf : null;
+            if (n <= 0) throw new IOException("the device closed the connection");   // not the same as no answer
+            return pendingBuf;
         }
 
         public void Dispose()
@@ -293,6 +294,22 @@ namespace MouseBatteryTray
             return "Pulsar " + product;
         }
 
+        // Mice read successfully since the app started: only those can be reported as "read error", so another
+        // device of the same vendor that does not answer is not mistaken for a mouse.
+        static readonly HashSet<string> seen = new HashSet<string>();
+
+        static Reading MakeReading(string name, int pid, MouseState state)
+        {
+            Reading r = new Reading();
+            r.State = state;
+            r.Brand = "Pulsar";
+            r.Name = name;
+            r.Key = "pulsar:" + name;
+            r.Connection = pid == PidWired ? "USB cable" : "2.4 GHz wireless receiver";
+            r.VoltageBased = true;
+            return r;
+        }
+
         public static void Read(List<Reading> found, StringBuilder log)
         {
             List<string> paths = Hid.FindPaths("3554");
@@ -300,46 +317,62 @@ namespace MouseBatteryTray
             Reading best = null;
             foreach (string path in paths)
             {
-                int pid = Hid.ParsePid(path);
-                using (SafeFileHandle h = Hid.Open(path))
-                {
-                    if (h.IsInvalid) continue;
-                    Hid.HIDP_CAPS caps;
-                    if (!Hid.GetCaps(h, out caps)) continue;
-                    if (caps.InputReportByteLength != PacketLen || caps.OutputReportByteLength != PacketLen) continue;
-                    if (log != null) log.AppendLine("  " + path);
-                    string name = MakeName(Hid.ProductString(h));
+                // A failure on one interface (unplugged during the reading...) must not lose the others.
+                Reading r = null;
+                try { r = ReadInterface(path, log); }
+                catch (Exception e) { if (log != null) log.AppendLine("    exception: " + e.Message); }
+                if (r == null) continue;
+                // If the mouse is also plugged in over USB, prefer that reading.
+                if (best == null || Rank(r) > Rank(best) ||
+                    (r.State == MouseState.Ok && best.State == MouseState.Ok && Hid.ParsePid(path) == PidWired)) best = r;
+            }
+            if (best != null) found.Add(best);
+        }
 
+        static int Rank(Reading r)
+        {
+            return r.State == MouseState.Ok ? 2 : r.State == MouseState.Asleep ? 1 : 0;
+        }
+
+        // Reading of one HID interface; null if it is not a mouse (or one that has never answered).
+        static Reading ReadInterface(string path, StringBuilder log)
+        {
+            int pid = Hid.ParsePid(path);
+            using (SafeFileHandle h = Hid.Open(path))
+            {
+                if (h.IsInvalid) return null;
+                Hid.HIDP_CAPS caps;
+                if (!Hid.GetCaps(h, out caps)) return null;
+                if (caps.InputReportByteLength != PacketLen || caps.OutputReportByteLength != PacketLen) return null;
+                if (log != null) log.AppendLine("  " + path);
+                string name = MakeName(Hid.ProductString(h));
+                Reading failed = seen.Contains(name) ? MakeReading(name, pid, MouseState.Error) : null;
+
+                try
+                {
                     using (HidChannel ch = new HidChannel(h, PacketLen))
                     {
                         byte[] st = Transact(ch, CmdStatus, log);
-                        if (st == null) continue;
-                        Reading r = new Reading();
-                        r.Brand = "Pulsar";
-                        r.Name = name;
-                        r.Key = "pulsar:" + name;
-                        r.Connection = pid == PidWired ? "USB cable" : "2.4 GHz wireless receiver";
-                        r.VoltageBased = true;
-                        if (st[6] == 0)   // receiver present but mouse off / asleep
-                        {
-                            r.State = MouseState.Asleep;
-                            if (best == null) best = r;
-                            continue;
-                        }
+                        if (st == null) return failed;
+                        if (st[6] == 0) return MakeReading(name, pid, MouseState.Asleep);   // receiver present but mouse off / asleep
 
                         byte[] pw = Transact(ch, CmdPower, log);
-                        if (pw == null || pw[6] > 100) continue;
-                        r.State = MouseState.Ok;
+                        if (pw == null || pw[6] > 100) return failed;
+                        Reading r = MakeReading(name, pid, MouseState.Ok);
                         r.Percent = pw[6];
                         r.Charging = pw[7] != 0;
                         r.Millivolts = (pw[8] << 8) | pw[9];
                         r.Full = r.Charging && r.Percent >= 100;
-                        // If the mouse is also plugged in over USB, prefer that reading.
-                        if (best == null || best.State != MouseState.Ok || pid == PidWired) best = r;
+                        seen.Add(name);
+                        return r;
                     }
                 }
+                catch (Exception e)
+                {
+                    if (log != null) log.AppendLine("    exception: " + e.Message);
+                    return failed;
+                }
             }
-            if (best != null) found.Add(best);
         }
     }
 
@@ -396,41 +429,106 @@ namespace MouseBatteryTray
             return r == null ? (byte)0 : r[4];
         }
 
-        public static void Read(List<Reading> found, StringBuilder log)
+        // Mice that answered since the app started: interface path -> device index -> name and connection.
+        // A sleeping mouse does not answer at all: when its receiver is still there, it is reported as asleep.
+        // Only used by the reading task (one at a time).
+        static readonly Dictionary<string, Dictionary<byte, Reading>> known = new Dictionary<string, Dictionary<byte, Reading>>(StringComparer.OrdinalIgnoreCase);
+        const int FullScanEvery = 10;
+        static int quickScans;
+
+        // full: ask every pairing slot of the receivers. Otherwise only the slots of the known mice, as each empty
+        // slot costs a timeout; a full scan is still done every FullScanEvery readings to find new mice.
+        public static void Read(List<Reading> found, StringBuilder log, bool full)
         {
             List<string> paths = Hid.FindPaths("046d");
             if (log != null) log.AppendLine("Logitech: " + paths.Count + " HID interface(s)");
+            if (!full && ++quickScans >= FullScanEvery) full = true;
+            if (full) quickScans = 0;
+            foreach (string old in new List<string>(known.Keys))
+                if (!paths.Exists(delegate(string p) { return string.Equals(p, old, StringComparison.OrdinalIgnoreCase); })) known.Remove(old);
             foreach (string path in paths)
             {
-                using (SafeFileHandle h = Hid.Open(path))
+                // A failure on one interface (unplugged during the reading...) must not lose the others.
+                try { ReadInterface(found, path, log, full); }
+                catch (Exception e)
                 {
-                    if (h.IsInvalid) continue;
-                    Hid.HIDP_CAPS caps;
-                    if (!Hid.GetCaps(h, out caps)) continue;
-                    // HID++ long-report collection: vendor usage page (FF00 or FF43), 20-byte reports.
-                    if (caps.UsagePage < 0xFF00 || caps.InputReportByteLength != LongLen || caps.OutputReportByteLength != LongLen) continue;
-                    if (log != null) log.AppendLine("  " + path + "  usage " + caps.UsagePage.ToString("X4") + ":" + caps.Usage.ToString("X4"));
-                    string product = Hid.ProductString(h);
+                    if (log != null) log.AppendLine("    exception: " + e.Message);
+                    Dictionary<byte, Reading> mice;
+                    if (known.TryGetValue(path, out mice))
+                        foreach (Reading m in mice.Values) AddSilent(found, m, MouseState.Error, log);
+                }
+            }
+        }
 
-                    using (HidChannel ch = new HidChannel(h, LongLen))
+        static void ReadInterface(List<Reading> found, string path, StringBuilder log, bool full)
+        {
+            using (SafeFileHandle h = Hid.Open(path))
+            {
+                if (h.IsInvalid) return;
+                Hid.HIDP_CAPS caps;
+                if (!Hid.GetCaps(h, out caps)) return;
+                // HID++ long-report collection: vendor usage page (FF00 or FF43), 20-byte reports.
+                if (caps.UsagePage < 0xFF00 || caps.InputReportByteLength != LongLen || caps.OutputReportByteLength != LongLen) return;
+                if (log != null) log.AppendLine("  " + path + "  usage " + caps.UsagePage.ToString("X4") + ":" + caps.Usage.ToString("X4"));
+                string product = Hid.ProductString(h);
+                Dictionary<byte, Reading> mice;
+                if (!known.TryGetValue(path, out mice) || mice.Count == 0) mice = null;
+                Reading mouse = null;
+
+                using (HidChannel ch = new HidChannel(h, LongLen))
+                {
+                    // Device connected directly (USB cable or Bluetooth): it answers at index 0xFF.
+                    if (mice == null || mice.TryGetValue(0xFF, out mouse))
                     {
-                        // Device connected directly (USB cable or Bluetooth): it answers at index 0xFF.
                         if (Ping(ch, 0xFF, log) >= 2)
                         {
-                            AddDevice(found, ch, 0xFF, Hid.IsBluetooth(path) ? "Bluetooth" : "USB cable", product, log);
-                            continue;
+                            AddDevice(found, ch, path, 0xFF, mouse, Hid.IsBluetooth(path) ? "Bluetooth" : "USB cable", product, log);
+                            return;
                         }
-                        // Otherwise it is a receiver: ask each pairing slot.
-                        for (byte slot = 1; slot <= 6; slot++)
-                            if (Ping(ch, slot, log) >= 2)
-                                AddDevice(found, ch, slot, "2.4 GHz wireless receiver", "", log);
+                        if (mouse != null) { AddSilent(found, mouse, MouseState.Asleep, log); return; }
+                    }
+                    // Otherwise it is a receiver: ask the pairing slots.
+                    for (byte slot = 1; slot <= 6; slot++)
+                    {
+                        mouse = null;
+                        if (mice != null) mice.TryGetValue(slot, out mouse);
+                        if (mice != null && mouse == null && !full) continue;
+                        if (Ping(ch, slot, log) >= 2) AddDevice(found, ch, path, slot, mouse, "2.4 GHz wireless receiver", "", log);
+                        else if (mouse != null) AddSilent(found, mouse, MouseState.Asleep, log);
                     }
                 }
             }
         }
 
-        static void AddDevice(List<Reading> found, HidChannel ch, byte dev, string connection, string product, StringBuilder log)
+        // Known mouse without a level this time: asleep, or read error.
+        static void AddSilent(List<Reading> found, Reading mouse, MouseState state, StringBuilder log)
         {
+            if (log != null) log.AppendLine("    \"" + mouse.Name + "\": " + (state == MouseState.Asleep ? "no answer, asleep or off" : "read error"));
+            Reading r = new Reading();
+            r.State = state;
+            r.Brand = mouse.Brand;
+            r.Name = mouse.Name;
+            r.Key = mouse.Key;
+            r.Connection = mouse.Connection;
+            Add(found, r);
+        }
+
+        // The same mouse may be seen twice (e.g. receiver + cable): keep one reading, preferably with a level.
+        static void Add(List<Reading> found, Reading r)
+        {
+            for (int i = 0; i < found.Count; i++)
+            {
+                if (found[i].Key != r.Key) continue;
+                if (found[i].State != MouseState.Ok && r.State == MouseState.Ok) found[i] = r;
+                return;
+            }
+            found.Add(r);
+        }
+
+        // mouse: what is already known about the mouse at this index (null = first time).
+        static void AddDevice(List<Reading> found, HidChannel ch, string path, byte dev, Reading mouse, string connection, string product, StringBuilder log)
+        {
+            bool complete = true;
             string name = "";
             int type = -1;
             byte fName = FeatureIndex(ch, dev, 0x0005, log);
@@ -444,13 +542,14 @@ namespace MouseBatteryTray
                     while (chars.Count < len)
                     {
                         byte[] part = Request(ch, dev, fName, 1, new byte[] { (byte)chars.Count }, log);
-                        if (part == null) break;
+                        if (part == null) { complete = false; break; }
                         int before = chars.Count;
                         for (int i = 4; i < LongLen && chars.Count < len && part[i] != 0; i++) chars.Add(part[i]);
                         if (chars.Count == before) break;
                     }
                     name = Encoding.UTF8.GetString(chars.ToArray()).Trim();
                 }
+                else complete = false;
                 byte[] t = Request(ch, dev, fName, 2, null, log);
                 if (t != null) type = t[4];
             }
@@ -459,23 +558,27 @@ namespace MouseBatteryTray
             if (type >= 0 && type != 3 && type != 4 && type != 5)
             {
                 if (log != null) log.AppendLine("    skipped: \"" + name + "\" is not a mouse (type " + type + ")");
+                if (mouse != null) known[path].Remove(dev);
                 return;
             }
 
             Reading r = ReadBattery(ch, dev, log);
             if (r == null)
             {
+                if (mouse != null) { AddSilent(found, mouse, MouseState.Error, log); return; }
                 if (log != null) log.AppendLine("    skipped: \"" + name + "\" has no readable battery");
                 return;
             }
             if (name.Length == 0) name = product.Length > 0 ? product : "mouse";
             r.Brand = "Logitech";
             r.Name = name.StartsWith("Logitech", StringComparison.OrdinalIgnoreCase) ? name : "Logitech " + name;
+            // Name lost or cut by a timeout: keep the one already known, or the mouse would look like a new one.
+            if (mouse != null && (!complete || fName == 0)) r.Name = mouse.Name;
             r.Key = "logitech:" + r.Name;
             r.Connection = connection;
-            foreach (Reading other in found)
-                if (other.Key == r.Key) return;   // same mouse seen twice (e.g. receiver + cable)
-            found.Add(r);
+            if (!known.ContainsKey(path)) known[path] = new Dictionary<byte, Reading>();
+            known[path][dev] = r;
+            Add(found, r);
         }
 
         static Reading ReadBattery(HidChannel ch, byte dev, StringBuilder log)
@@ -564,12 +667,13 @@ namespace MouseBatteryTray
 
     static class Devices
     {
-        public static List<Reading> ReadAll(StringBuilder log)
+        // full: also look for new mice behind the Logitech receivers (slower).
+        public static List<Reading> ReadAll(StringBuilder log, bool full)
         {
             List<Reading> list = new List<Reading>();
             try { PulsarDevices.Read(list, log); }
             catch (Exception e) { if (log != null) log.AppendLine("Pulsar exception: " + e); }
-            try { LogitechDevices.Read(list, log); }
+            try { LogitechDevices.Read(list, log, full); }
             catch (Exception e) { if (log != null) log.AppendLine("Logitech exception: " + e); }
             DateTime now = DateTime.Now;
             foreach (Reading r in list) r.Time = now;
@@ -585,6 +689,12 @@ namespace MouseBatteryTray
         public Reading LastTrusted;   // last trustworthy percentage (not charging, not settling)
         public bool WasCharging, LowAlerted;
         public DateTime SettleUntil = DateTime.MinValue;
+
+        // "logitech:Logitech G502" -> "Logitech G502"
+        public static string NameFromKey(string key)
+        {
+            return key.Substring(key.IndexOf(':') + 1);
+        }
     }
 
 }

@@ -230,6 +230,13 @@ namespace MouseBatteryTray
                 it.Click += delegate { SelectDevice(key); };
                 itemDevices.DropDownItems.Add(it);
             }
+            // Saved choice not seen since the app started.
+            if (selectedKey.Length > 0 && FindTrack(selectedKey) == null)
+            {
+                ToolStripMenuItem absent = new ToolStripMenuItem(Lang.F("Menu.MouseAbsent", DeviceTrack.NameFromKey(selectedKey)));
+                absent.Checked = true;
+                itemDevices.DropDownItems.Add(absent);
+            }
             itemDevices.Visible = tracks.Count > 1 || selectedKey.Length > 0;
         }
 
@@ -380,10 +387,11 @@ namespace MouseBatteryTray
             busy = true;
             timer.Stop();
             bool log = Logger.Enabled;
+            bool full = reason != "timer" && reason != "details opened";   // look for new mice after an event or on request
             Task.Factory.StartNew<Tuple<List<Reading>, StringBuilder>>(delegate
             {
                 StringBuilder sb = log ? new StringBuilder() : null;
-                return Tuple.Create(Devices.ReadAll(sb), sb);
+                return Tuple.Create(Devices.ReadAll(sb, full), sb);
             })
             .ContinueWith(delegate(Task<Tuple<List<Reading>, StringBuilder>> t)
             {
@@ -508,21 +516,23 @@ namespace MouseBatteryTray
         }
 
         // Chooses the mouse shown by the icon: the selected one, or in automatic mode the one shown before
-        // if it is still there, otherwise the first mouse that answers.
+        // if it is still there, otherwise the first mouse that answers. A selected mouse that has not been seen
+        // since the app started does not hide the others: automatic mode applies until it shows up.
         Reading Pick(List<Reading> readings, out DeviceTrack track)
         {
-            string key = selectedKey.Length > 0 ? selectedKey : autoKey;
+            bool auto = selectedKey.Length == 0 || FindTrack(selectedKey) == null;
+            string key = auto ? autoKey : selectedKey;
             Reading pick = null;
             foreach (Reading r in readings)
-                if (r.Key == key && (selectedKey.Length > 0 || r.State == MouseState.Ok)) pick = r;
-            if (pick == null && selectedKey.Length == 0)
+                if (r.Key == key && (!auto || r.State == MouseState.Ok)) pick = r;
+            if (pick == null && auto)
             {
                 foreach (Reading r in readings) if (pick == null && r.State == MouseState.Ok) pick = r;
                 if (pick == null && readings.Count > 0) pick = readings[0];
             }
             if (pick != null)
             {
-                if (selectedKey.Length == 0) autoKey = pick.Key;
+                if (auto) autoKey = pick.Key;
                 track = FindTrack(pick.Key);
                 return pick;
             }
@@ -584,12 +594,13 @@ namespace MouseBatteryTray
             {
                 mode = IconMode.Dim;
                 level = lastTrusted.Percent;
-                tip = Lang.F(r0.State == MouseState.Asleep ? "Tip.AsleepLast" : "Tip.NotDetectedLast", name, Lang.Pct(lastTrusted.Percent));
+                tip = Lang.F(r0.State == MouseState.Asleep ? "Tip.AsleepLast" : r0.State == MouseState.Error ? "Tip.ErrorLast" : "Tip.NotDetectedLast", name, Lang.Pct(lastTrusted.Percent));
             }
             else
             {
                 mode = IconMode.Empty;
                 tip = r0.State == MouseState.Asleep ? Lang.F("Tip.Asleep", name)
+                    : r0.State == MouseState.Error ? Lang.F("Tip.Error", name)
                     : t != null ? Lang.F("Tip.NotDetected", name)
                     : Lang.T("NoMouse");
             }

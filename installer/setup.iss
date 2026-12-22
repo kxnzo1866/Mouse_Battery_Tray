@@ -4,10 +4,11 @@
 ; Silent install for testing: /VERYSILENT /LANG=french|english /DIR="..." and /PORTABLE=1 for the portable mode.
 
 #define AppName "Mouse Battery Tray"
-#define AppVersion "1.6.0"
+#define AppVersion "1.6.1"
 #define AppPublisher "kxnzo1866"
 #define AppUrl "https://github.com/kxnzo1866/Mouse_Battery_Tray"
 #define AppExe "MouseBatteryTray.exe"
+#define AppGuid "{F3477553-85CB-47BC-8BBF-E7B255F3805A}"
 #define RunValue "MouseBatteryTray"
 ; Created by the running app (src\Program.cs): tells whether it is still open.
 #define AppMutex "MouseBatteryTray_SingleInstance"
@@ -16,7 +17,7 @@
 #define OldExe "PulsarBattery.exe"
 
 [Setup]
-AppId={{F3477553-85CB-47BC-8BBF-E7B255F3805A}
+AppId={{#AppGuid}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
@@ -100,10 +101,14 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#AppExe} /F"; Flags: runhidden
 
 [UninstallDelete]
 Type: files; Name: "{app}\portable.ini"
+; Diagnostic logs of the standard installation (src\Logger.cs).
+Type: filesandordirs; Name: "{localappdata}\MouseBatteryTray\logs"
+Type: dirifempty; Name: "{localappdata}\MouseBatteryTray"
 
 [Code]
 var
   ModePage: TInputOptionWizardPage;
+  StartupTaskSet: Boolean;
 
 function IsPortable: Boolean;
 begin
@@ -140,6 +145,25 @@ begin
       WizardForm.DirEdit.Text := ExpandConstant('{userdesktop}\MouseBatteryTray')
     else
       WizardForm.DirEdit.Text := ExpandConstant('{autopf}\{#AppName}');
+  end;
+end;
+
+// Reinstall or update: the "start with Windows" box follows the current setting, which may have been changed
+// in the app since the last installation (Inno Setup would restore the choice made in the installer back then).
+// Done once, so going back in the wizard keeps what the user ticks. /TASKS and /MERGETASKS take precedence.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID <> wpSelectTasks) or StartupTaskSet then
+    Exit;
+  StartupTaskSet := True;
+  if (ExpandConstant('{param:TASKS|}') <> '') or (ExpandConstant('{param:MERGETASKS|}') <> '') then
+    Exit;
+  if RegKeyExists(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppGuid}_is1') then
+  begin
+    if RegValueExists(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#RunValue}') then
+      WizardSelectTasks('startup')
+    else
+      WizardSelectTasks('!startup');
   end;
 end;
 

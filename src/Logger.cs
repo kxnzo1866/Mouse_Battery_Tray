@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace MouseBatteryTray
@@ -30,9 +31,19 @@ namespace MouseBatteryTray
 
         static string Rotated(int i) { return Path.Combine(Folder, "MouseBatteryTray." + i + ".log"); }
 
+        // Logs are meant to be shared in a bug report: hide the Windows user folder (user name) and the
+        // Bluetooth address that Windows puts in device paths ("..._d4a2c6f0b1c3&col01#...").
+        public static string Clean(string text)
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (home.Length > 3) text = Regex.Replace(text, Regex.Escape(home) + @"(?![^\\/\s"",;)])", "%USERPROFILE%", RegexOptions.IgnoreCase);
+            return Regex.Replace(text, "_[0-9a-f]{12}(?=[&#])", "_(address)", RegexOptions.IgnoreCase);
+        }
+
         public static void Write(string text)
         {
             if (!Enabled || string.IsNullOrEmpty(text)) return;
+            text = Clean(text);
             string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             StringBuilder sb = new StringBuilder();
             string[] lines = text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');

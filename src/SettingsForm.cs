@@ -45,13 +45,14 @@ namespace MouseBatteryTray
 
         readonly IAppHost host;
         readonly float s;
-        bool loading;
+        bool loading, savingColors;
 
-        // Two pages ("General", "Styles") under a tab strip, the Close button below them.
+        // Three pages ("General", "Styles", "About") under a tab strip, the Close button below them.
         readonly TableLayoutPanel outer = new TableLayoutPanel();
         readonly TabStrip tabs = new TabStrip();
         readonly Panel pages = new Panel();
-        readonly TableLayoutPanel table = new TableLayoutPanel(), styles = new TableLayoutPanel();
+        readonly TableLayoutPanel table = new TableLayoutPanel(), styles = new TableLayoutPanel(), about = new TableLayoutPanel();
+        FlowLayoutPanel closeRow;
         TableLayoutPanel target;          // page that Row() fills
 
         // Styles page
@@ -108,6 +109,7 @@ namespace MouseBatteryTray
 
             Page(table);
             Page(styles);
+            Page(about);
             target = table;
 
             // General
@@ -127,6 +129,7 @@ namespace MouseBatteryTray
             nAlert.Width = S(64);
             nAlert.BorderStyle = BorderStyle.FixedSingle;
             nAlert.Margin = new Padding(0, S(3), S(4), S(3));
+            nAlert.MouseWheel += KeepValueOnWheel;
             lPercent.AutoSize = true;
             lPercent.Anchor = AnchorStyles.Left;
             Row(xAlert, Flow(nAlert, lPercent));
@@ -158,8 +161,9 @@ namespace MouseBatteryTray
             Hint(lLogHint);
             Row(lLogHint, null);
 
-            // Updates
-            Header(hUpdates, true);
+            // Updates (About page)
+            target = about;
+            Header(hUpdates, false);
             Row(hUpdates, null);
             Wrapped(lCurrent);
             Row(lCurrent, null);
@@ -227,19 +231,25 @@ namespace MouseBatteryTray
             pages.Margin = new Padding(0);
             table.Location = Point.Empty;
             styles.Location = Point.Empty;
+            about.Location = Point.Empty;
             styles.Visible = false;
+            about.Visible = false;
+            pages.AutoScroll = true;      // only used when the screen is too small (see FitPages)
+            pages.HandleCreated += delegate { Theme.ApplyNative(pages, false); };
             pages.Controls.Add(table);
             pages.Controls.Add(styles);
+            pages.Controls.Add(about);
             tabs.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             tabs.Margin = new Padding(0, S(2), 0, S(10));
 
             Button(bClose);
-            FlowLayoutPanel closeRow = Flow(bClose);
+            closeRow = Flow(bClose);
             closeRow.FlowDirection = FlowDirection.RightToLeft;
             closeRow.Dock = DockStyle.Fill;
             closeRow.Margin = new Padding(0, S(12), 0, 0);
 
             outer.ColumnCount = 1;
+            outer.Margin = new Padding(0);
             outer.AutoSize = true;
             outer.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             outer.Location = new Point(Padding.Left, Padding.Top);
@@ -252,11 +262,7 @@ namespace MouseBatteryTray
             CancelButton = bClose;
 
             // Events
-            tabs.SelectedChanged += delegate
-            {
-                table.Visible = tabs.Selected == 0;
-                styles.Visible = tabs.Selected == 1;
-            };
+            tabs.SelectedChanged += delegate { ShowPage(tabs.Selected); };
             xEffects.CheckedChanged += delegate { if (!loading) host.SetEffects(xEffects.Checked); };
             cLanguage.SelectedIndexChanged += delegate { if (!loading) host.SetLanguage(cLanguage.SelectedIndex == 0 ? "fr" : "en"); };
             cTheme.SelectedIndexChanged += delegate { if (!loading && cTheme.SelectedIndex >= 0) host.SetTheme(Theme.Modes[cTheme.SelectedIndex]); };
@@ -270,8 +276,8 @@ namespace MouseBatteryTray
             xAlert.CheckedChanged += delegate { nAlert.Enabled = xAlert.Checked; if (!loading) host.SetAlert(xAlert.Checked, (int)nAlert.Value); };
             nAlert.ValueChanged += delegate { if (!loading) host.SetAlert(xAlert.Checked, (int)nAlert.Value); };
             xIconPercent.CheckedChanged += delegate { if (!loading) host.SetIconPercent(xIconPercent.Checked); };
-            nGreen.ValueChanged += delegate { if (!loading) host.SetColorLevels((int)nGreen.Value, (int)nYellow.Value); };
-            nYellow.ValueChanged += delegate { if (!loading) host.SetColorLevels((int)nGreen.Value, (int)nYellow.Value); };
+            nGreen.ValueChanged += delegate { SaveColors(); };
+            nYellow.ValueChanged += delegate { SaveColors(); };
             cMouse.SelectedIndexChanged += delegate
             {
                 if (loading || cMouse.SelectedIndex < 0) return;
@@ -324,19 +330,61 @@ namespace MouseBatteryTray
             else target.SetColumnSpan(a, 2);
         }
 
-        // Both pages share one size (the larger), so the window does not jump when switching tabs.
+        // All pages share one size (the largest), so the window does not jump when switching tabs.
+        // The height is limited to the screen: the pages scroll when they do not fit.
         void FitPages()
         {
-            Size a = table.GetPreferredSize(Size.Empty), b = styles.GetPreferredSize(Size.Empty);
-            Size size = new Size(Math.Max(a.Width, b.Width), Math.Max(a.Height, b.Height));
+            if (closeRow == null) return;
+            Size size = Size.Empty;
+            foreach (Control page in new Control[] { table, styles, about })
+            {
+                Size p = page.GetPreferredSize(Size.Empty);
+                size = new Size(Math.Max(size.Width, p.Width), Math.Max(size.Height, p.Height));
+            }
+            // Everything around the pages: title bar and borders, padding, tabs, Close button.
+            int around = SizeFromClientSize(Size.Empty).Height + Padding.Vertical + tabs.Height + tabs.Margin.Vertical +
+                         closeRow.GetPreferredSize(Size.Empty).Height + closeRow.Margin.Vertical;
+            int max = Math.Max(S(200), WorkArea.Height - around);
+            if (size.Height > max) size = new Size(size.Width + SystemInformation.VerticalScrollBarWidth, max);
             if (pages.Size != size) pages.Size = size;
+        }
+
+        Rectangle WorkArea
+        {
+            get { return (Visible ? Screen.FromControl(this) : Screen.FromPoint(Cursor.Position)).WorkingArea; }
+        }
+
+        // A style with larger fonts makes the window taller: move it up rather than under the taskbar.
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (!Visible || WindowState != FormWindowState.Normal) return;
+            Rectangle wa = WorkArea;
+            if (Bottom > wa.Bottom && Top > wa.Top) Top = Math.Max(wa.Top, wa.Bottom - Height);
+        }
+
+        void ShowPage(int index)
+        {
+            pages.AutoScrollPosition = Point.Empty;
+            table.Visible = index == 0;
+            styles.Visible = index == 1;
+            about.Visible = index == 2;
+        }
+
+        // Scrolling a page must not change the setting that happens to be under the mouse.
+        void KeepValueOnWheel(object sender, MouseEventArgs e)
+        {
+            ComboBox c = sender as ComboBox;
+            HandledMouseEventArgs h = e as HandledMouseEventArgs;
+            if (h != null && pages.VerticalScroll.Visible && (c == null || !c.DroppedDown)) h.Handled = true;
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == (Keys.Control | Keys.Tab) || keyData == (Keys.Control | Keys.Shift | Keys.Tab))
             {
-                tabs.Selected = 1 - tabs.Selected;
+                int step = (keyData & Keys.Shift) != 0 ? tabs.Count - 1 : 1;
+                tabs.Selected = (tabs.Selected + step) % tabs.Count;
                 return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
@@ -364,6 +412,7 @@ namespace MouseBatteryTray
             c.Width = S(210);
             c.Margin = new Padding(0, S(3), 0, S(3));
             c.HandleCreated += delegate { Theme.ApplyNative(c, true); };
+            c.MouseWheel += KeepValueOnWheel;
             return c;
         }
 
@@ -406,6 +455,7 @@ namespace MouseBatteryTray
             n.Width = S(64);
             n.BorderStyle = BorderStyle.FixedSingle;
             n.Margin = new Padding(0, S(3), S(4), S(3));
+            n.MouseWheel += KeepValueOnWheel;
             return n;
         }
 
@@ -473,7 +523,7 @@ namespace MouseBatteryTray
             lChargeText.Text = Lang.T("About.ChargeText");
             lUnofficial.Text = Lang.T("About.Unofficial");
             bClose.Text = Lang.T("Set.Close");
-            tabs.SetItems(new string[] { Lang.T("Set.TabGeneral"), Lang.T("Set.TabStyles") });
+            tabs.SetItems(new string[] { Lang.T("Set.TabGeneral"), Lang.T("Set.TabStyles"), Lang.T("Set.TabAbout") });
             hStyle.Text = Lang.T("Set.Style");
             xEffects.Text = Lang.T("Set.Effects");
             lEffectsHint.Text = Lang.T("Set.EffectsHint");
@@ -520,6 +570,12 @@ namespace MouseBatteryTray
             {
                 mouseKeys.Add(t.Key);
                 names.Add(t.Name);
+            }
+            // Saved choice not seen since the app started: list it too, so the box shows the real setting.
+            if (host.SelectedKey.Length > 0 && !mouseKeys.Contains(host.SelectedKey))
+            {
+                mouseKeys.Add(host.SelectedKey);
+                names.Add(Lang.F("Menu.MouseAbsent", DeviceTrack.NameFromKey(host.SelectedKey)));
             }
             cMouse.BeginUpdate();
             cMouse.Items.Clear();
@@ -625,6 +681,20 @@ namespace MouseBatteryTray
             }, uiThread);
         }
 
+        void SaveColors()
+        {
+            if (loading) return;
+            savingColors = true;
+            try { host.SetColorLevels((int)nGreen.Value, (int)nYellow.Value); }
+            finally { savingColors = false; }
+        }
+
+        // A number is being typed: its text differs from the saved value.
+        bool Typing(NumericUpDown n, int saved)
+        {
+            return !savingColors && ActiveControl == n && n.Text != saved.ToString();
+        }
+
         // ---- Values (called again when something changes elsewhere, e.g. from the tray menu) ----
         void LoadValues()
         {
@@ -637,14 +707,18 @@ namespace MouseBatteryTray
             nAlert.Value = AppSettings.AlertLevel;
             nAlert.Enabled = xAlert.Checked;
             xIconPercent.Checked = AppSettings.IconPercent;
-            // Ranges keep yellow below green; Value is set after the widest range so it is never clamped.
-            nGreen.Minimum = 0; nGreen.Maximum = 100; nYellow.Minimum = 0; nYellow.Maximum = 100;
-            nGreen.Value = AppSettings.GreenLevel;
-            nYellow.Value = AppSettings.YellowLevel;
-            nGreen.Minimum = nYellow.Value + AppSettings.ColorGap;
-            nGreen.Maximum = AppSettings.GreenMax;
-            nYellow.Minimum = AppSettings.YellowMin;
-            nYellow.Maximum = nGreen.Value - AppSettings.ColorGap;
+            // A reading may finish while a level is being typed: touching the ranges would replace the typed text.
+            if (!Typing(nGreen, AppSettings.GreenLevel) && !Typing(nYellow, AppSettings.YellowLevel))
+            {
+                // Ranges keep yellow below green; Value is set after the widest range so it is never clamped.
+                nGreen.Minimum = 0; nGreen.Maximum = 100; nYellow.Minimum = 0; nYellow.Maximum = 100;
+                nGreen.Value = AppSettings.GreenLevel;
+                nYellow.Value = AppSettings.YellowLevel;
+                nGreen.Minimum = nYellow.Value + AppSettings.ColorGap;
+                nGreen.Maximum = AppSettings.GreenMax;
+                nYellow.Minimum = AppSettings.YellowMin;
+                nYellow.Maximum = nGreen.Value - AppSettings.ColorGap;
+            }
             cInterval.SelectedIndex = Math.Max(0, Array.IndexOf(AppSettings.Intervals, AppSettings.IntervalSeconds));
             xAdaptive.Checked = AppSettings.Adaptive;
             xLog.Checked = AppSettings.LogEnabled;
@@ -676,6 +750,7 @@ namespace MouseBatteryTray
             ResumeLayout(true);
             FitPages();
             Theme.ApplyTitleBar(this);
+            Theme.ApplyNative(pages, false);
             Invalidate(true);
         }
 
@@ -756,12 +831,11 @@ namespace MouseBatteryTray
             Theme.Changed -= OnThemeChanged;
         }
 
-        // Tab 0 = General, 1 = Styles.
+        // Tab 0 = General, 1 = Styles, 2 = About.
         public void ShowTab(int index)
         {
             tabs.Selected = index;
-            table.Visible = index == 0;
-            styles.Visible = index == 1;
+            ShowPage(index);
         }
 
         void Open(string target)

@@ -120,12 +120,14 @@ namespace MouseBatteryTray
             return d.TryGetValue(key, out v) && v != null ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : "";
         }
 
-        // Downloads the installer into %TEMP%\MouseBatteryTray-update and checks its SHA-256 when GitHub provides it.
+        // Downloads the installer into %TEMP%\MouseBatteryTray-update and checks its SHA-256.
+        // Without a fingerprint from GitHub nothing is downloaded.
         public static string Download(UpdateInfo u, Action<int> progress)
         {
             if (u.AssetUrl.Length == 0) throw new InvalidOperationException(Lang.T("Upd.NoInstaller"));
             if (!u.AssetUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(Lang.T("Upd.BadAddress"));
+            if (u.Sha256.Length == 0) throw new InvalidOperationException(Lang.T("Upd.NoChecksum"));
             string dir = Path.Combine(Path.GetTempPath(), "MouseBatteryTray-update");
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, Path.GetFileName(u.AssetName));
@@ -152,17 +154,14 @@ namespace MouseBatteryTray
                 }
             }
 
-            if (u.Sha256.Length > 0)
+            string actual;
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream fs = File.OpenRead(path))
+                actual = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+            if (actual != u.Sha256)
             {
-                string actual;
-                using (SHA256 sha = SHA256.Create())
-                using (FileStream fs = File.OpenRead(path))
-                    actual = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
-                if (actual != u.Sha256)
-                {
-                    File.Delete(path);
-                    throw new InvalidDataException(Lang.T("Upd.BadChecksum"));
-                }
+                File.Delete(path);
+                throw new InvalidDataException(Lang.T("Upd.BadChecksum"));
             }
             return path;
         }

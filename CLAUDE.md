@@ -6,7 +6,7 @@ Windows tray app (C# / WinForms, .NET Framework 4.x) showing the battery of Puls
 - Build exe: `.\build.ps1` (uses Windows' built-in `csc.exe`, C# 5 max: no `?.`, `$""`, `nameof`, expression-bodied members, etc.)
 - Build installer: `.\build.ps1 -Setup` (Inno Setup 6, output in `dist\`)
 - Diagnostic reading: `.\MouseBatteryTray.exe --once diag.txt`
-- Visual check without a mouse: `.\MouseBatteryTray.exe --preview preview.png` (draws icons + windows into a PNG, plus `preview-styles.png` = details window in every style and `preview-settings.png` = settings window, both tabs, every style)
+- Visual check without a mouse: `.\MouseBatteryTray.exe --preview preview.png` (draws icons + windows into a PNG, plus `preview-styles.png` = details window in every style and `preview-settings.png` = settings window, all tabs, every style)
 - No test suite: verify by building, then `--once` / `--preview`.
 - `git` is not on PATH in the PowerShell used by Claude.
 

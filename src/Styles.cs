@@ -363,6 +363,8 @@ namespace MouseBatteryTray
             TabStop = true;
         }
 
+        public int Count { get { return items.Length; } }
+
         public int Selected
         {
             get { return selected; }
