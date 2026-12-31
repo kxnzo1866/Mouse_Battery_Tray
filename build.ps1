@@ -6,8 +6,8 @@
 # current user's store (Cert:\CurrentUser\My). The exe, the installer and its uninstaller are then signed
 # and timestamped with signtool.exe (Windows SDK). Without it, everything is built unsigned as before.
 #
-# With -Rust, builds the Rust version (rust\ folder, requires https://rustup.rs) into dist\rust\ instead; with -Setup its
-# installer is named MouseBatteryTray-Setup-<version>-rust.exe. The C# version and its installer are left untouched.
+# With -Rust, builds the Rust version (rust\ folder, requires https://rustup.rs) into dist\rust\ instead. With -Setup, this is the published
+# installer: MouseBatteryTray-Setup-<version>.exe. The installer of the C# version ends in -csharp.exe.
 param([switch]$Setup, [switch]$Rust)
 
 $signtool = $null
@@ -56,7 +56,7 @@ if ($Setup) {
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $iscc) { Write-Error "Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php"; exit 1 }
     $options = @()
-    if ($Rust) { $options = "/DExeDir=$PSScriptRoot\dist\rust", "/DNameSuffix=-rust" }
+    if ($Rust) { $options = "/DExeDir=$PSScriptRoot\dist\rust", "/DNameSuffix=", "/DRust=1" }
     if ($signtool) {
         # $f is replaced by Inno Setup with the file to sign (installer, uninstaller).
         $signCmd = "signcmd=`"$signtool`" sign /sha1 $certThumb /fd sha256 /tr $timestampUrl /td sha256 `$f"

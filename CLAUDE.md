@@ -27,8 +27,8 @@ Windows tray app (C# / WinForms, .NET Framework 4.x) showing the battery of Puls
 | `Program.cs` | Entry point, single instance, `--once` / `--preview` modes |
 
 ## Rust version (`rust/`)
-Same app, same settings, mutex and exe name. Win32 + GDI+ through `windows-sys`, no .NET.
-- Build: `.\build.ps1 -Rust` (output `dist\rust\`, `-Setup` adds an installer ending in `-rust.exe`). Cargo is in `%USERPROFILE%\.cargo\bin`, toolchain `x86_64-pc-windows-gnu`; no resource compiler, `build.rs` writes the icon/version/manifest object itself.
+The published version since 1.7.0. Same app, same settings, mutex and exe name as C#. Win32 + GDI+ through `windows-sys`, no .NET.
+- Build: `.\build.ps1 -Rust` (output `dist\rust\`, `-Setup` builds the published installer `MouseBatteryTray-Setup-X.Y.Z.exe`; the C# one ends in `-csharp.exe`). Cargo is in `%USERPROFILE%\.cargo\bin`, toolchain `x86_64-pc-windows-gnu`; no resource compiler, `build.rs` writes the icon/version/manifest object itself.
 - Tests, from `rust/`: `cargo test` (fake mice, settings, updates), `cargo test live -- --ignored` (whole app, shows windows; `MBT_SHOTS=folder` saves pictures), `cargo test github -- --ignored` (real update check). `--once` / `--preview file.png [scale]` as in C#.
 
 | File | Role |
@@ -48,7 +48,7 @@ Background threads hand work to the interface with `tray::run`; never keep `APP`
 - Theme changes must cover the details window, settings window (title bar too) and context menu.
 - Colours come from `Theme.P` (current `Palette`), never hard-coded per window. While Acrylic is on, the details window paints alpha 0 + GDI+ only (no GDI/TextRenderer text).
 - Portable mode must never write to the registry.
-- Release: bump version in BOTH `src/MouseBatteryTray.cs` (`AssemblyVersion` + `AssemblyFileVersion`) and `installer/setup.iss` (`AppVersion`), plus `rust/Cargo.toml` + `Cargo.lock`; tag `vX.Y.Z`; attach `MouseBatteryTray-Setup-X.Y.Z.exe` to the GitHub release.
+- Release: bump version in BOTH `src/MouseBatteryTray.cs` (`AssemblyVersion` + `AssemblyFileVersion`) and `installer/setup.iss` (`AppVersion`), plus `rust/Cargo.toml` + `Cargo.lock`; tag `vX.Y.Z`; attach only `MouseBatteryTray-Setup-X.Y.Z.exe` (`.\build.ps1 -Rust -Setup`) to the GitHub release.
 - Update the README (features, settings table, file table) when behavior changes.
 
 ## Don't read

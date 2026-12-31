@@ -1,10 +1,10 @@
 ﻿; Mouse Battery Tray installer (Inno Setup 6 - https://jrsoftware.org/isinfo.php)
-; Build: .\build.ps1 -Setup   (or open this file in Inno Setup and click Compile)
-; The version number must also be updated at the top of src\MouseBatteryTray.cs.
+; Build: .\build.ps1 -Rust -Setup for the published installer, .\build.ps1 -Setup for the C# version (or open this file in Inno Setup and click Compile)
+; The version number must also be updated at the top of src\MouseBatteryTray.cs and in rust\Cargo.toml.
 ; Silent install for testing: /VERYSILENT /LANG=french|english /DIR="..." and /PORTABLE=1 for the portable mode.
 
 #define AppName "Mouse Battery Tray"
-#define AppVersion "1.6.1"
+#define AppVersion "1.7.0"
 #define AppPublisher "kxnzo1866"
 #define AppUrl "https://github.com/kxnzo1866/Mouse_Battery_Tray"
 #define AppExe "MouseBatteryTray.exe"
@@ -20,7 +20,7 @@
   #define ExeDir ".."
 #endif
 #ifndef NameSuffix
-  #define NameSuffix ""
+  #define NameSuffix "-csharp"
 #endif
 
 [Setup]
@@ -45,6 +45,11 @@ SignedUninstaller=yes
 DefaultDirName={autopf}\{#AppName}
 ; No administrator rights: everything is installed in the user's profile.
 PrivilegesRequired=lowest
+; The Rust exe is 64-bit and needs Windows 10 (the C# one runs everywhere .NET 4 does).
+#ifdef Rust
+ArchitecturesAllowed=x64compatible
+MinVersion=10.0
+#endif
 DisableProgramGroupPage=yes
 DisableDirPage=no
 UsePreviousAppDir=no

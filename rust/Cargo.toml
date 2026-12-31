@@ -1,6 +1,6 @@
 [package]
 name = "MouseBatteryTray"
-version = "1.6.1"
+version = "1.7.0"
 edition = "2021"
 description = "Battery level of a wireless mouse (Pulsar, Logitech) in the notification area (unofficial project)"
 license = "MIT"

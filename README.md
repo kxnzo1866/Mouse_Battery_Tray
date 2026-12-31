@@ -17,7 +17,7 @@ Shows the battery level of a wireless **Pulsar** or **Logitech** mouse in the Wi
 - **Several mice**: the icon shows the first mouse that answers; when more than one is detected, pick the one to display from the right-click menu or the settings. The low battery alert works for every detected mouse.
 - **English and French**, **light, dark or system theme** (see [Settings](#settings)).
 - **Six visual styles**: Classic, Fluent Design (Windows 11), Liquid Glass, Material You, Metro (Windows 8) and Aero (Windows 7), with real Acrylic blur and Mica on Windows 11 (see [Visual styles](#visual-styles)).
-- A single `.exe`, nothing else to install on Windows 10 and 11.
+- A single light `.exe` (under 1 MB), nothing else to install on 64-bit Windows 10 and 11.
 
 ## Settings
 
@@ -48,7 +48,7 @@ The style applies to the details window, the settings window (cards, switches, l
 | --- | --- |
 | Classic | The original look. |
 | Fluent Design | Windows 11: Segoe UI Variable, rounded corners and controls, Acrylic details window, Mica title bar on the settings window (Windows 11 22H2+). Accent from the Windows accent colour. |
-| Liquid Glass | Very clear Acrylic glass with a top highlight, a bright rim and capsule buttons. WinForms cannot do real refraction, so this is an approximation. |
+| Liquid Glass | Very clear Acrylic glass with a top highlight, a bright rim and capsule buttons. Real refraction is not possible here, so this is an approximation. |
 | Material You | Every colour is a tone of the Windows accent colour; pill-shaped filled buttons, rows on a raised card with a soft shadow. |
 | Metro | Flat, square corners, a coloured tile band and title bar, large thin type. |
 | Aero | Bluish Acrylic glass with a diagonal reflection, glossy buttons and level bar, blue title bar. |
@@ -138,32 +138,28 @@ The log is limited to 3 files of 1 MB (`MouseBatteryTray.log`, `.1.log`, `.2.log
 
 ## Building from source
 
-No tools are needed for the exe: the script uses the C# compiler that ships with Windows.
+Since version 1.7.0 the published app is written in Rust (`rust/` folder). Install [Rust](https://rustup.rs) and run (result in `dist\rust\`):
 
 ```powershell
-.\build.ps1
+.\build.ps1 -Rust
 ```
 
 To also build the installer (into `dist\`), install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run:
 
 ```powershell
-.\build.ps1 -Setup
+.\build.ps1 -Rust -Setup
 ```
 
 To sign the exe and the installer (Authenticode, so Windows SmartScreen shows a verified publisher instead of "Unknown publisher"), install a code-signing certificate in `Cert:\CurrentUser\My`, install the Windows SDK (for `signtool.exe`), then set its thumbprint before building:
 
 ```powershell
 $env:MBT_SIGN_CERT = "<certificate SHA-1 thumbprint>"
-.\build.ps1 -Setup
+.\build.ps1 -Rust -Setup
 ```
 
-The `rust/` folder holds a rewrite of the whole app in Rust: same features, same settings, no .NET needed. To build it, install [Rust](https://rustup.rs) and run (result in `dist\rust\`; add `-Setup` for its installer):
+The tests run with `cargo test` in `rust/`. `cargo test live -- --ignored` also uses the whole app like a person would, and shows its windows for a few seconds.
 
-```powershell
-.\build.ps1 -Rust
-```
-
-Its tests run with `cargo test` in `rust/`. `cargo test live -- --ignored` also uses the whole app like a person would, and shows its windows for a few seconds.
+The original C# version, with the same features and settings, is kept in `src/`. `.\build.ps1` builds it with the compiler that ships with Windows, nothing to install.
 
 | File | Purpose |
 | --- | --- |
@@ -181,7 +177,7 @@ Its tests run with `cargo test` in `rust/`. `cargo test live -- --ignored` also 
 | `src/Controls.cs` | Controls drawn in the current style: switches, lists, number boxes, cards |
 | `src/Ui.cs` | Tray icon, gear and sample wallpaper drawing |
 | `src/Program.cs` | Entry point, diagnostic and preview modes |
-| `rust/` | The same app written in Rust |
+| `rust/` | The published app, written in Rust |
 | `build.ps1` | Builds the exe and the installer |
 | `installer/setup.iss` | Installer script |
 | `tools/make-icon.ps1` | Generates `app.ico` |
