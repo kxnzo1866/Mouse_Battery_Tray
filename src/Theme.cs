@@ -21,6 +21,10 @@ namespace MouseBatteryTray
         public static string Style = "classic";
         public static bool Effects = true;      // transparency effects (Mica, Acrylic) wanted by the user
         public static event EventHandler Changed;
+        public static int Version;              // changes with every theme or style change (cached drawings)
+
+        static readonly Dictionary<string, Font> shared = new Dictionary<string, Font>();
+        static string windowsState = "";
 
         static readonly Dictionary<string, Palette> cache = new Dictionary<string, Palette>();
         static readonly Dictionary<string, bool> fonts = new Dictionary<string, bool>();
@@ -55,8 +59,22 @@ namespace MouseBatteryTray
         {
             cache.Clear();
             accent = Color.Empty;
+            Version++;
+            windowsState = ReadWindowsState();
             if (Changed != null) Changed(null, EventArgs.Empty);
         }
+
+        // Windows sends "preference changed" for many unrelated reasons: tells whether the look really changed.
+        static string ReadWindowsState()
+        {
+            Color old = accent;
+            accent = Color.Empty;
+            string state = Ui.IsDark() + "/" + Ui.IsTaskbarDark() + "/" + WindowsTransparency + "/" + SystemAccent.ToArgb();
+            accent = old;
+            return state;
+        }
+
+        public static bool WindowsLookChanged() { return ReadWindowsState() != windowsState; }
 
         public static bool Dark
         {
@@ -190,6 +208,15 @@ namespace MouseBatteryTray
             return new Font(family, size, style);
         }
 
+        // Font kept for the whole run, for controls and menus. Never dispose it.
+        public static Font SharedFont(string family, float size)
+        {
+            string key = family + "/" + size;
+            Font f;
+            if (!shared.TryGetValue(key, out f)) shared[key] = f = MakeFont(family, size);
+            return f;
+        }
+
         // ---- Windows ----
 
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
@@ -237,7 +264,7 @@ namespace MouseBatteryTray
         public static Font MenuFont()
         {
             Palette p = P;
-            return MakeFont(p.Style == "metro" ? "Segoe UI Semilight" : p.BodyFont, p.Style == "metro" ? 10f : 9f);
+            return SharedFont(p.Style == "metro" ? "Segoe UI Semilight" : p.BodyFont, p.Style == "metro" ? 10f : 9f);
         }
 
         // Rounded or square menu window (Windows 11 only; nothing changes on Windows 10).
@@ -293,6 +320,7 @@ namespace MouseBatteryTray
 
         Color TextColor(ToolStripItem item)
         {
+            if ((item.Tag as string) == "header") return p.Fg;
             if (!item.Enabled) return p.Sub;
             if (item.Selected && !p.MenuHoverText.IsEmpty) return p.MenuHoverText;
             return p.Fg;
@@ -368,13 +396,22 @@ namespace MouseBatteryTray
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
             e.TextColor = TextColor(e.Item);
-            base.OnRenderItemText(e);
+            // Windows greys the text of a disabled item whatever its colour: the first line is drawn here.
+            if ((e.Item.Tag as string) == "header") TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, e.TextColor, e.TextFormat);
+            else base.OnRenderItemText(e);
         }
 
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         {
             e.ArrowColor = e.Item != null ? TextColor(e.Item) : p.Fg;
             base.OnRenderArrow(e);
+        }
+
+        // First line of the menu: disabled, but its battery must keep its colours.
+        protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e)
+        {
+            if ((e.Item.Tag as string) == "header" && e.Image != null) e.Graphics.DrawImage(e.Image, e.ImageRectangle);
+            else base.OnRenderItemImage(e);
         }
 
         // Check mark drawn in the text colour, so it stays visible on a dark menu.

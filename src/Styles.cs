@@ -35,6 +35,7 @@ namespace MouseBatteryTray
         public bool Band;                  // Metro: title on a coloured tile band
         public bool CardRows;              // Material: rows on a raised card
         public bool TextShadow;            // halo behind text drawn over glass
+        public Color Input { get { return Theme.Mix(Surface, Dark ? Color.White : Bg, Dark ? 0.05f : 0.55f); } }   // lists, number boxes
         public bool Square { get { return WindowCorner == 1; } }
     }
 
@@ -531,6 +532,8 @@ namespace MouseBatteryTray
         bool selected, hot;
 
         static Bitmap wall, wallBlur;
+        Bitmap preview;               // drawn once per size and theme: it is the slow part of the card
+        string previewKey = "";
         static readonly Reading Sample = MakeSample();
 
         public StyleCard(string key)
@@ -595,11 +598,7 @@ namespace MouseBatteryTray
             {
                 Region old = g.Clip;
                 g.SetClip(sp, CombineMode.Intersect);
-                g.DrawImageUnscaled(wall, strip.Location);
-                float wh = strip.Height - 18 * s;
-                float ww = wh * 310f / 237f;
-                RectangleF win = new RectangleF(strip.X + (strip.Width - ww) / 2f, strip.Y + 9 * s, ww, wh);
-                DetailsForm.PaintPreview(g, win, look, Theme.Effects && look.Translucent, Sample, null, wallBlur, strip);
+                g.DrawImageUnscaled(Preview(strip.Size, look, s), strip.Location);
                 g.Clip = old;
             }
 
@@ -629,6 +628,29 @@ namespace MouseBatteryTray
 
             if (Focused && ShowFocusCues)
                 ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -(int)(3 * s), -(int)(3 * s)), cur.Fg, cur.Surface);
+        }
+
+        Bitmap Preview(Size size, Palette look, float s)
+        {
+            string key = size + "/" + Theme.Version + "/" + Lang.Code + "/" + AppSettings.GreenLevel + "/" + AppSettings.YellowLevel;
+            if (preview != null && key == previewKey) return preview;
+            if (preview != null) preview.Dispose();
+            preview = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+            previewKey = key;
+            using (Graphics g = Graphics.FromImage(preview))
+            {
+                Rectangle all = new Rectangle(Point.Empty, size);
+                g.DrawImageUnscaled(wall, 0, 0);
+                float h = size.Height - 18 * s, w = h * 310f / 237f;
+                DetailsForm.PaintPreview(g, new RectangleF((size.Width - w) / 2f, 9 * s, w, h), look, Theme.Effects && look.Translucent, Sample, null, wallBlur, all);
+            }
+            return preview;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && preview != null) { preview.Dispose(); preview = null; }
+            base.Dispose(disposing);
         }
 
         void Pick()

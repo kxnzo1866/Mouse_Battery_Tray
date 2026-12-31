@@ -223,12 +223,12 @@ namespace MouseBatteryTray
             }
         }
 
-        static bool IsSettling(Reading cur, DeviceTrack track)
+        public static bool IsSettling(Reading cur, DeviceTrack track)
         {
             return cur.State == MouseState.Ok && !cur.Charging && track != null && cur.Time < track.SettleUntil;
         }
 
-        static string StateText(Reading r, DeviceTrack track, bool settling)
+        public static string StateText(Reading r, DeviceTrack track, bool settling)
         {
             switch (r.State)
             {
@@ -439,7 +439,7 @@ namespace MouseBatteryTray
                     new string[] { Lang.T("Row.Connection"), Lang.Connection(connection) },
                     // Row shown only while charging: level reported by the mouse.
                     new string[] { charging ? Lang.T(cur.VoltageBased ? "Row.ReportedLevel" : "Row.Level") : null, level },
-                    new string[] { Lang.T("Row.LastReading"), lastOk != null ? lastOk.Time.ToString("HH:mm:ss") : "—" },
+                    new string[] { Lang.T("Row.LastReading"), lastOk != null ? Lang.When(lastOk.Time) : "—" },
                 };
                 int count = 0;
                 foreach (string[] row in rows) if (row[0] != null) count++;
@@ -458,9 +458,20 @@ namespace MouseBatteryTray
                 }
 
                 float y = 124 * s;
+                Color rule = glass ? Color.FromArgb(p.Dark ? 28 : 34, p.Fg) : Theme.Mix(p.CardRows ? p.Surface : p.Bg, p.Fg, 0.09f);
+                Color dot = charging && !cur.Full ? Ui.ChargeBlue : charging ? Ui.LevelColor(100, false) : live ? Ui.LevelColor(cur.Percent, false) : sub;
+                bool first = true;
                 foreach (string[] row in rows)
                 {
                     if (row[0] == null) continue;
+                    if (first)
+                    {
+                        // Coloured dot before the status.
+                        float tw = g.MeasureString(row[1], fRow, new SizeF(w, 22 * s), right).Width, d = 7 * s;
+                        using (SolidBrush b = new SolidBrush(dot)) g.FillEllipse(b, pad + w + 2 * s - tw - d - 3 * s, y + 5.5f * s, d, d);
+                        first = false;
+                    }
+                    else using (Pen pen = new Pen(rule)) g.DrawLine(pen, pad, y - 3.5f * s, pad + w, y - 3.5f * s);
                     DrawText(g, row[0], fRow, sub, new RectangleF(pad - 2 * s, y, w, 22 * s), left, p, halo, s);
                     DrawText(g, row[1], fRow, fg, new RectangleF(pad, y, w + 2 * s, 22 * s), right, p, halo, s);
                     y += 25 * s;

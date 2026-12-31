@@ -39,6 +39,9 @@ namespace MouseBatteryTray
         Dictionary<string, Reading> baseline = new Dictionary<string, Reading>();   // last readings that counted as a change
         int stableReads;             // consecutive readings without change
         Icon currentIcon;
+        string iconKey = "";         // what the current icon shows: redrawn only when it changes
+        int iconLevel;
+        IconMode iconMode = IconMode.Empty;
 
         public event EventHandler StateChanged;
 
@@ -58,6 +61,7 @@ namespace MouseBatteryTray
 
             itemHeader = new ToolStripMenuItem();
             itemHeader.Enabled = false;
+            itemHeader.Tag = "header";
             itemDetails = new ToolStripMenuItem("", null, delegate { ShowDetails(); });
             itemRefresh = new ToolStripMenuItem("", null, delegate { RefreshNow(); });
             itemDevices = new ToolStripMenuItem();
@@ -78,9 +82,10 @@ namespace MouseBatteryTray
             menu.Items.Add(itemIconPercent);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(itemExit);
-            menu.Renderer = Theme.MenuRenderer();
-            menu.Font = Theme.MenuFont();
-            itemDevices.DropDown.Font = menu.Font;
+            menu.ImageScalingSize = SystemInformation.SmallIconSize;
+            foreach (ToolStripItem i in menu.Items)
+                if (i is ToolStripMenuItem) i.Padding = MenuPadding;
+            StyleMenu();
             menu.HandleCreated += delegate { Theme.ApplyMenuWindow(menu); };
             itemDevices.DropDown.HandleCreated += delegate { Theme.ApplyMenuWindow(itemDevices.DropDown); };
             menu.Opening += delegate
@@ -189,11 +194,29 @@ namespace MouseBatteryTray
 
         void OnThemeChanged(object sender, EventArgs e)
         {
+            StyleMenu();
+            Theme.ApplyMenuWindow(menu);
+            Theme.ApplyMenuWindow(itemDevices.DropDown);
+        }
+
+        // Taller lines, easier to aim at.
+        static Padding MenuPadding { get { return new Padding(0, SystemInformation.SmallIconSize.Height / 6, 0, SystemInformation.SmallIconSize.Height / 6); } }
+
+        void StyleMenu()
+        {
             menu.Renderer = Theme.MenuRenderer();
             menu.Font = Theme.MenuFont();
             itemDevices.DropDown.Font = menu.Font;
-            Theme.ApplyMenuWindow(menu);
-            Theme.ApplyMenuWindow(itemDevices.DropDown);
+            itemHeader.Font = Theme.SharedFont(Theme.P.TitleFont, 9.5f);
+            UpdateHeaderImage();
+        }
+
+        // Battery shown next to the mouse name, for a light or dark menu (the tray icon follows the taskbar).
+        void UpdateHeaderImage()
+        {
+            Image old = itemHeader.Image;
+            using (Icon ic = Ui.MakeIcon(iconLevel, iconMode, SystemInformation.SmallIconSize.Width, Theme.Dark)) itemHeader.Image = ic.ToBitmap();
+            if (old != null) old.Dispose();
         }
 
         // Windows switched between light and dark (or changed its accent colour / transparency):
@@ -203,6 +226,7 @@ namespace MouseBatteryTray
             if (e.Category != UserPreferenceCategory.General) return;
             uiContext.Post(delegate
             {
+                if (!Theme.WindowsLookChanged()) return;
                 Theme.Notify();
                 Render();
             }, null);
@@ -220,6 +244,7 @@ namespace MouseBatteryTray
             ToolStripMenuItem auto = new ToolStripMenuItem(Lang.T("Menu.Automatic"));
             auto.Checked = selectedKey.Length == 0;
             auto.Click += delegate { SelectDevice(""); };
+            auto.Padding = MenuPadding;
             itemDevices.DropDownItems.Add(auto);
             if (tracks.Count > 0) itemDevices.DropDownItems.Add(new ToolStripSeparator());
             foreach (DeviceTrack t in tracks)
@@ -227,6 +252,7 @@ namespace MouseBatteryTray
                 string key = t.Key;
                 ToolStripMenuItem it = new ToolStripMenuItem(t.Name);
                 it.Checked = selectedKey == key;
+                it.Padding = MenuPadding;
                 it.Click += delegate { SelectDevice(key); };
                 itemDevices.DropDownItems.Add(it);
             }
@@ -235,6 +261,7 @@ namespace MouseBatteryTray
             {
                 ToolStripMenuItem absent = new ToolStripMenuItem(Lang.F("Menu.MouseAbsent", DeviceTrack.NameFromKey(selectedKey)));
                 absent.Checked = true;
+                absent.Padding = MenuPadding;
                 itemDevices.DropDownItems.Add(absent);
             }
             itemDevices.Visible = tracks.Count > 1 || selectedKey.Length > 0;
@@ -275,6 +302,8 @@ namespace MouseBatteryTray
         public string SelectedKey { get { return selectedKey; } }
         public DateTime LastRefresh { get { return lastRefresh; } }
         public bool Busy { get { return busy; } }
+        public Reading Current { get { return details.Current; } }
+        public DeviceTrack CurrentTrack { get { return details.Track; } }
 
         public void SelectDevice(string key)
         {
@@ -605,10 +634,20 @@ namespace MouseBatteryTray
                     : Lang.T("NoMouse");
             }
 
-            Icon old = currentIcon;
-            currentIcon = Ui.MakeIcon(level, mode, SystemInformation.SmallIconSize.Width, Ui.IsTaskbarDark(), AppSettings.IconPercent);
-            tray.Icon = currentIcon;
-            if (old != null) old.Dispose();
+            int size = SystemInformation.SmallIconSize.Width;
+            bool darkBar = Ui.IsTaskbarDark(), digits = AppSettings.IconPercent;
+            string look = level + "/" + mode + "/" + size + "/" + darkBar + "/" + digits + "/" + AppSettings.GreenLevel + "/" + AppSettings.YellowLevel;
+            if (look != iconKey)
+            {
+                iconKey = look;
+                iconLevel = level;
+                iconMode = mode;
+                Icon old = currentIcon;
+                currentIcon = Ui.MakeIcon(level, mode, size, darkBar, digits);
+                tray.Icon = currentIcon;
+                if (old != null) old.Dispose();
+                UpdateHeaderImage();
+            }
             tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
             itemHeader.Text = tip;
 

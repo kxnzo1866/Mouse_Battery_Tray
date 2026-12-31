@@ -22,8 +22,25 @@ Windows tray app (C# / WinForms, .NET Framework 4.x) showing the battery of Puls
 | `Lang.cs` | ALL user-facing strings (EN + FR) |
 | `Theme.cs` / `Ui.cs` | Light/dark theme, title bar, menu renderer, icon & gear drawing |
 | `Styles.cs` | Visual styles (`Palette` per style × light/dark), DWM/Acrylic calls, `StyledButton`, `TabStrip`, `StyleCard` |
+| `Controls.cs` | Controls drawn in the current style: `Toggle`, `StyledCombo`, `NumberBox`, `Card`, `StatusCard` |
 | `Logger.cs` | Optional rotating diagnostic log |
 | `Program.cs` | Entry point, single instance, `--once` / `--preview` modes |
+
+## Rust version (`rust/`)
+Same app, same settings, mutex and exe name. Win32 + GDI+ through `windows-sys`, no .NET.
+- Build: `.\build.ps1 -Rust` (output `dist\rust\`, `-Setup` adds an installer ending in `-rust.exe`). Cargo is in `%USERPROFILE%\.cargo\bin`, toolchain `x86_64-pc-windows-gnu`; no resource compiler, `build.rs` writes the icon/version/manifest object itself.
+- Tests, from `rust/`: `cargo test` (fake mice, settings, updates), `cargo test live -- --ignored` (whole app, shows windows; `MBT_SHOTS=folder` saves pictures), `cargo test github -- --ignored` (real update check). `--once` / `--preview file.png [scale]` as in C#.
+
+| File | Role |
+| --- | --- |
+| `hid.rs` / `devices.rs` | HID access / Pulsar + Logitech protocols |
+| `track.rs` | Alerts, settling after charge, choice of mouse, reading pace |
+| `tray.rs` / `menu.rs` | App state, message loop, icon / context menu |
+| `details.rs` / `settings_window.rs` / `controls.rs` | Windows and their controls |
+| `theme.rs` / `draw.rs` / `gp.rs` | Palettes, DWM / shared drawing / GDI+ wrapper |
+| `settings.rs`, `lang.rs`, `logger.rs`, `updater.rs`, `win.rs`, `preview.rs`, `main.rs` | As their C# counterparts; `win.rs` = registry, strings, dates |
+
+Background threads hand work to the interface with `tray::run`; never keep `APP` borrowed during a Windows call that can dispatch messages. While both versions exist, a change in behaviour goes in both.
 
 ## Rules
 - Every new user-facing text goes in `Lang.cs`, in both English and French.
@@ -31,7 +48,7 @@ Windows tray app (C# / WinForms, .NET Framework 4.x) showing the battery of Puls
 - Theme changes must cover the details window, settings window (title bar too) and context menu.
 - Colours come from `Theme.P` (current `Palette`), never hard-coded per window. While Acrylic is on, the details window paints alpha 0 + GDI+ only (no GDI/TextRenderer text).
 - Portable mode must never write to the registry.
-- Release: bump version in BOTH `src/MouseBatteryTray.cs` (`AssemblyVersion` + `AssemblyFileVersion`) and `installer/setup.iss` (`AppVersion`); tag `vX.Y.Z`; attach `MouseBatteryTray-Setup-X.Y.Z.exe` to the GitHub release.
+- Release: bump version in BOTH `src/MouseBatteryTray.cs` (`AssemblyVersion` + `AssemblyFileVersion`) and `installer/setup.iss` (`AppVersion`), plus `rust/Cargo.toml` + `Cargo.lock`; tag `vX.Y.Z`; attach `MouseBatteryTray-Setup-X.Y.Z.exe` to the GitHub release.
 - Update the README (features, settings table, file table) when behavior changes.
 
 ## Don't read

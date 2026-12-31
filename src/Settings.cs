@@ -26,9 +26,30 @@ namespace MouseBatteryTray
             get { return Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "portable.ini"); }
         }
 
-        public static bool IsPortable { get { return File.Exists(PortableFile); } }
+        static bool? portable;
+        public static bool IsPortable
+        {
+            get
+            {
+                if (!portable.HasValue) portable = File.Exists(PortableFile);
+                return portable.Value;
+            }
+        }
+
+        // Values already read or written (null = not saved): the app is the only one to change them while it runs.
+        static readonly Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public static string Get(string name, string def)
+        {
+            lock (values)
+            {
+                string v;
+                if (!values.TryGetValue(name, out v)) values[name] = v = Load(name);
+                return v ?? def;
+            }
+        }
+
+        static string Load(string name)
         {
             try
             {
@@ -40,16 +61,17 @@ namespace MouseBatteryTray
                         if (eq > 0 && string.Equals(line.Substring(0, eq).Trim(), name, StringComparison.OrdinalIgnoreCase))
                             return line.Substring(eq + 1).Trim();
                     }
-                    return def;
+                    return null;
                 }
                 object v = Registry.GetValue(@"HKEY_CURRENT_USER\" + SettingsKey, name, null);
-                return v == null ? def : v.ToString();
+                return v == null ? null : v.ToString();
             }
-            catch { return def; }
+            catch { return null; }
         }
 
         public static void Set(string name, string value)
         {
+            lock (values) values[name] = value;
             try
             {
                 if (IsPortable)

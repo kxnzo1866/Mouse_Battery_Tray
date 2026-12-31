@@ -15,6 +15,13 @@
 ; Versions up to 1.0.0 were named "Pulsar Battery Tray": they are uninstalled automatically.
 #define OldAppId "{6E0B5C3A-7B0D-4E53-9F0C-2B6C1A4D8E71}"
 #define OldExe "PulsarBattery.exe"
+; Folder of the exe to install, and end of the installer name (build.ps1 -Rust gives others).
+#ifndef ExeDir
+  #define ExeDir ".."
+#endif
+#ifndef NameSuffix
+  #define NameSuffix ""
+#endif
 
 [Setup]
 AppId={{#AppGuid}
@@ -48,7 +55,7 @@ UninstallDisplayIcon={app}\{#AppExe}
 SetupIconFile=..\app.ico
 LicenseFile=..\LICENSE
 OutputDir=..\dist
-OutputBaseFilename=MouseBatteryTray-Setup-{#AppVersion}
+OutputBaseFilename=MouseBatteryTray-Setup-{#AppVersion}{#NameSuffix}
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
@@ -79,7 +86,7 @@ english.LaunchNow=Start {#AppName} now
 Name: "startup"; Description: "{cm:StartupTask}"; Check: not IsPortable
 
 [Files]
-Source: "..\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ExeDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]

@@ -15,6 +15,8 @@ namespace MouseBatteryTray
         string SelectedKey { get; }
         DateTime LastRefresh { get; }    // DateTime.MinValue = no reading yet
         bool Busy { get; }
+        Reading Current { get; }         // reading of the displayed mouse
+        DeviceTrack CurrentTrack { get; }
         void SelectDevice(string key);
         void SetLanguage(string code);
         void SetTheme(string mode);
@@ -47,44 +49,43 @@ namespace MouseBatteryTray
         readonly float s;
         bool loading, savingColors;
 
-        // Three pages ("General", "Styles", "About") under a tab strip, the Close button below them.
-        readonly TableLayoutPanel outer = new TableLayoutPanel();
+        // Three pages ("General", "Styles", "About") under a tab strip, version and Close button below them.
+        const int ContentWidth = 666, Gap = 12;
         readonly TabStrip tabs = new TabStrip();
-        readonly Panel pages = new Panel();
-        readonly TableLayoutPanel table = new TableLayoutPanel(), styles = new TableLayoutPanel(), about = new TableLayoutPanel();
-        FlowLayoutPanel closeRow;
-        TableLayoutPanel target;          // page that Row() fills
+        readonly Panel pages = new Panel();                 // scrolls when the screen is too small
+        readonly Panel table = new Panel(), styles = new Panel(), about = new Panel();
+        bool ready;                                         // everything is created: the layout can be computed
 
-        // Styles page
-        readonly Label hStyle = new Label(), lEffectsHint = new Label();
-        readonly CheckBox xEffects = new CheckBox();
-        readonly List<StyleCard> cards = new List<StyleCard>();
-
-        readonly Label hGeneral = new Label(), lLanguage = new Label(), lTheme = new Label();
-        readonly Label hBattery = new Label(), lPercent = new Label(), lMouse = new Label(), lMouseHint = new Label();
-        readonly Label lInterval = new Label(), lLast = new Label();
-        readonly Label hAbout = new Label(), lVersion = new Label(), lLicense = new Label();
-        readonly Label lChargeTitle = new Label(), lChargeText = new Label(), lUnofficial = new Label();
-        readonly ComboBox cLanguage = new ComboBox(), cTheme = new ComboBox(), cMouse = new ComboBox(), cInterval = new ComboBox();
-        readonly CheckBox xStartup = new CheckBox(), xAlert = new CheckBox(), xIconPercent = new CheckBox();
-        readonly NumericUpDown nAlert = new NumericUpDown();
-
-        // Icon colour thresholds (green from / yellow from, red below)
-        readonly Label lGreen = new Label(), lYellow = new Label(), lGreenPct = new Label(), lYellowPct = new Label(), lColorHint = new Label();
-        readonly NumericUpDown nGreen = new NumericUpDown(), nYellow = new NumericUpDown();
-        readonly Button bRefresh = new StyledButton(), bClose = new StyledButton();
-        readonly LinkLabel kGitHub = new LinkLabel(), kLicense = new LinkLabel();
+        // General page
+        readonly StatusCard status = new StatusCard();
+        readonly Card gGeneral = new Card(), gReading = new Card(), gBattery = new Card(), gDiag = new Card();
+        readonly Label lLanguage = new Label(), lAlert = new Label(), lGreen = new Label(), lYellow = new Label(), lColorHint = new Label();
+        readonly Label lMouse = new Label(), lMouseHint = new Label(), lInterval = new Label(), lLogHint = new Label();
+        readonly StyledCombo cLanguage = new StyledCombo(), cMouse = new StyledCombo(), cInterval = new StyledCombo();
+        readonly Toggle xStartup = new Toggle(), xAlert = new Toggle(), xIconPercent = new Toggle(), xAdaptive = new Toggle(), xLog = new Toggle();
+        readonly NumberBox nAlert = new NumberBox(), nGreen = new NumberBox(), nYellow = new NumberBox();
+        readonly List<Label> percents = new List<Label>();
+        readonly Button bRefresh = new StyledButton();
+        readonly LinkLabel kLogFolder = new LinkLabel();
         readonly List<string> mouseKeys = new List<string>();
 
-        // Reading pace and diagnostic log
-        readonly CheckBox xAdaptive = new CheckBox(), xLog = new CheckBox();
-        readonly Label hDiag = new Label(), lLogHint = new Label();
-        readonly LinkLabel kLogFolder = new LinkLabel();
+        // Styles page
+        readonly Card gStyle = new Card();
+        readonly Label lTheme = new Label(), lEffectsHint = new Label();
+        readonly StyledCombo cTheme = new StyledCombo();
+        readonly Toggle xEffects = new Toggle();
+        readonly List<StyleCard> cards = new List<StyleCard>();
 
-        // Updates
-        readonly Label hUpdates = new Label(), lCurrent = new Label(), lUpdate = new Label();
+        // About page
+        readonly Card gUpdates = new Card(), gAbout = new Card(), gCharge = new Card();
+        readonly Label lCurrent = new Label(), lUpdate = new Label(), lVersion = new Label(), lLicense = new Label();
+        readonly Label lChargeText = new Label(), lUnofficial = new Label();
         readonly Button bCheck = new StyledButton(), bInstall = new StyledButton();
-        readonly LinkLabel kNotes = new LinkLabel();
+        readonly LinkLabel kNotes = new LinkLabel(), kGitHub = new LinkLabel(), kLicense = new LinkLabel();
+
+        // Footer
+        readonly LinkLabel kFooter = new LinkLabel();
+        readonly Button bClose = new StyledButton();
         UpdateState updState = UpdateState.Idle;
         UpdateInfo update;
         string updError = "";
@@ -95,172 +96,79 @@ namespace MouseBatteryTray
             host = appHost;
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) s = g.DpiX / 96f;
 
-            Font = new Font("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             MinimizeBox = true;
             ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.None;
-            AutoSize = true;
-            AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            Padding = new Padding(S(18), S(10), S(18), S(14));
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            Page(table);
-            Page(styles);
-            Page(about);
-            target = table;
-
-            // General
-            Header(hGeneral, false);
-            Row(hGeneral, null);
-            Row(Caption(lLanguage), Combo(cLanguage));
-            Check(xStartup);
-            Row(xStartup, null);
-
-            // Battery
-            Header(hBattery, true);
-            Row(hBattery, null);
-            Check(xAlert);
+            foreach (StyledCombo c in new StyledCombo[] { cLanguage, cMouse, cInterval, cTheme })
+            {
+                StyledCombo combo = c;
+                combo.ItemHeight = S(22);
+                combo.HandleCreated += delegate { Theme.ApplyNative(combo, true); };
+                combo.MouseWheel += KeepValueOnWheel;
+            }
+            cLanguage.Width = S(130);
+            cMouse.Width = S(168);
+            cInterval.Width = S(96);
+            cTheme.Width = S(168);
+            foreach (NumberBox n in new NumberBox[] { nAlert, nGreen, nYellow })
+            {
+                n.Minimum = 0;
+                n.Maximum = 100;
+                n.Increment = 5;
+                n.Width = S(62);
+                n.MouseWheel += KeepValueOnWheel;
+            }
             nAlert.Minimum = AppSettings.AlertMin;
             nAlert.Maximum = AppSettings.AlertMax;
-            nAlert.Increment = 5;
-            nAlert.Width = S(64);
-            nAlert.BorderStyle = BorderStyle.FixedSingle;
-            nAlert.Margin = new Padding(0, S(3), S(4), S(3));
-            nAlert.MouseWheel += KeepValueOnWheel;
-            lPercent.AutoSize = true;
-            lPercent.Anchor = AnchorStyles.Left;
-            Row(xAlert, Flow(nAlert, lPercent));
-            Check(xIconPercent);
-            Row(xIconPercent, null);
-            Row(Caption(lGreen), Flow(Spin(nGreen), PctLabel(lGreenPct)));
-            Row(Caption(lYellow), Flow(Spin(nYellow), PctLabel(lYellowPct)));
-            Hint(lColorHint);
-            Row(lColorHint, null);
-            Row(Caption(lMouse), Combo(cMouse));
-            Hint(lMouseHint);
-            Row(lMouseHint, null);
-            Row(Caption(lInterval), Combo(cInterval));
-            Check(xAdaptive);
-            Row(xAdaptive, null);
-            Button(bRefresh);
-            lLast.AutoSize = true;
-            lLast.Anchor = AnchorStyles.Left;
-            lLast.MaximumSize = new Size(S(250), 0);
-            Row(bRefresh, lLast);
-
-            // Diagnostic
-            Header(hDiag, true);
-            Row(hDiag, null);
-            Check(xLog);
-            kLogFolder.AutoSize = true;
-            kLogFolder.Anchor = AnchorStyles.Left;
-            Row(xLog, kLogFolder);
-            Hint(lLogHint);
-            Row(lLogHint, null);
-
-            // Updates (About page)
-            target = about;
-            Header(hUpdates, false);
-            Row(hUpdates, null);
-            Wrapped(lCurrent);
-            Row(lCurrent, null);
-            Button(bCheck);
-            lUpdate.AutoSize = true;
-            lUpdate.Anchor = AnchorStyles.Left;
-            lUpdate.MaximumSize = new Size(S(250), 0);
-            Row(bCheck, lUpdate);
-            Button(bInstall);
-            kNotes.AutoSize = true;
-            kNotes.Anchor = AnchorStyles.Left;
-            Row(bInstall, kNotes);
-
-            // About
-            Header(hAbout, true);
-            Row(hAbout, null);
-            Wrapped(lVersion);
-            Row(lVersion, null);
-            kGitHub.AutoSize = true;
-            kGitHub.Margin = new Padding(0, S(3), 0, S(3));
-            Row(kGitHub, null);
-            lLicense.AutoSize = true;
-            lLicense.Anchor = AnchorStyles.Left;
-            lLicense.Margin = new Padding(0, S(3), S(6), S(3));
-            kLicense.AutoSize = true;
-            kLicense.Anchor = AnchorStyles.Left;
-            Row(Flow(lLicense, kLicense), null);
-            lChargeTitle.Font = new Font("Segoe UI Semibold", 9f);
-            Wrapped(lChargeTitle);
-            lChargeTitle.Margin = new Padding(0, S(10), 0, S(2));
-            Row(lChargeTitle, null);
-            Wrapped(lChargeText);
-            Row(lChargeText, null);
-            Wrapped(lUnofficial);
-            Row(lUnofficial, null);
-
-            // Styles: light/dark theme, one card per style, transparency effects
-            target = styles;
-            Header(hStyle, false);
-            Row(hStyle, null);
-            Row(Caption(lTheme), Combo(cTheme));
-            TableLayoutPanel grid = new TableLayoutPanel();
-            grid.ColumnCount = 2;
-            grid.AutoSize = true;
-            grid.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            grid.Margin = new Padding(0, S(6), 0, S(2));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            for (int i = 0; i < Theme.Styles.Length; i++)
+            foreach (Button b in new Button[] { bRefresh, bCheck, bInstall, bClose })
             {
-                StyleCard card = new StyleCard(Theme.Styles[i]);
-                card.Size = new Size(S(214), S(196));
-                card.Margin = new Padding(0, 0, i % 2 == 0 ? S(12) : 0, S(12));
+                b.AutoSize = true;
+                b.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                b.Padding = new Padding(S(10), S(2), S(10), S(2));
+            }
+            foreach (Label l in new Label[] { lColorHint, lMouseHint, lLogHint, lEffectsHint, lChargeText, lUnofficial, lVersion, lLicense, lUpdate })
+                l.Tag = "hint";
+
+            // General
+            status.Action = bRefresh;
+            status.Controls.Add(bRefresh);
+            gGeneral.Add(lLanguage, cLanguage).Add(xStartup, null);
+            gReading.Add(lMouse, cMouse).Add(lMouseHint, null).Add(lInterval, cInterval).Add(xAdaptive, null);
+            gBattery.Add(xAlert, null).Add(lAlert, Percent(nAlert)).Add(xIconPercent, null)
+                    .Add(lGreen, Percent(nGreen)).Add(lYellow, Percent(nYellow)).Add(lColorHint, null);
+            gDiag.Add(xLog, null).Add(lLogHint, null).Add(kLogFolder, null);
+            table.Controls.AddRange(new Control[] { status, gGeneral, gReading, gBattery, gDiag });
+
+            // Styles: light/dark theme, transparency effects, one card per style
+            gStyle.Add(lTheme, cTheme).Add(xEffects, null).Add(lEffectsHint, null);
+            styles.Controls.Add(gStyle);
+            foreach (string key in Theme.Styles)
+            {
+                StyleCard card = new StyleCard(key);
                 card.Picked += delegate(object sender, EventArgs e) { host.SetVisualStyle(((StyleCard)sender).Key); };
                 cards.Add(card);
-                grid.Controls.Add(card, i % 2, i / 2);
+                styles.Controls.Add(card);
             }
-            Row(grid, null);
-            Check(xEffects);
-            Row(xEffects, null);
-            Hint(lEffectsHint);
-            Row(lEffectsHint, null);
 
-            // Window: tabs, the page shown, Close
-            pages.Margin = new Padding(0);
-            table.Location = Point.Empty;
-            styles.Location = Point.Empty;
-            about.Location = Point.Empty;
+            // About
+            gUpdates.Add(lCurrent, null).Add(lUpdate, null).Add(bCheck, bInstall).Add(kNotes, null);
+            gAbout.Add(lVersion, null).Add(kGitHub, null).Add(lLicense, kLicense).Add(lUnofficial, null);
+            gCharge.Add(lChargeText, null);
+            about.Controls.AddRange(new Control[] { gUpdates, gAbout, gCharge });
+
             styles.Visible = false;
             about.Visible = false;
-            pages.AutoScroll = true;      // only used when the screen is too small (see FitPages)
+            pages.AutoScroll = true;
             pages.HandleCreated += delegate { Theme.ApplyNative(pages, false); };
-            pages.Controls.Add(table);
-            pages.Controls.Add(styles);
-            pages.Controls.Add(about);
-            tabs.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            tabs.Margin = new Padding(0, S(2), 0, S(10));
-
-            Button(bClose);
-            closeRow = Flow(bClose);
-            closeRow.FlowDirection = FlowDirection.RightToLeft;
-            closeRow.Dock = DockStyle.Fill;
-            closeRow.Margin = new Padding(0, S(12), 0, 0);
-
-            outer.ColumnCount = 1;
-            outer.Margin = new Padding(0);
-            outer.AutoSize = true;
-            outer.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            outer.Location = new Point(Padding.Left, Padding.Top);
-            outer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            for (int i = 0; i < 3; i++) outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            outer.Controls.Add(tabs, 0, 0);
-            outer.Controls.Add(pages, 0, 1);
-            outer.Controls.Add(closeRow, 0, 2);
-            Controls.Add(outer);
+            pages.Controls.AddRange(new Control[] { table, styles, about });
+            kFooter.UseMnemonic = false;
+            Controls.AddRange(new Control[] { tabs, pages, kFooter, bClose });
             CancelButton = bClose;
-
             // Events
             tabs.SelectedChanged += delegate { ShowPage(tabs.Selected); };
             xEffects.CheckedChanged += delegate { if (!loading) host.SetEffects(xEffects.Checked); };
@@ -273,7 +181,7 @@ namespace MouseBatteryTray
                 if (!host.SetStartup(xStartup.Checked, out error))
                     MessageBox.Show(this, Lang.F("Err.Startup", error), Lang.T("App.Name"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             };
-            xAlert.CheckedChanged += delegate { nAlert.Enabled = xAlert.Checked; if (!loading) host.SetAlert(xAlert.Checked, (int)nAlert.Value); };
+            xAlert.CheckedChanged += delegate { EnableAlert(); if (!loading) host.SetAlert(xAlert.Checked, (int)nAlert.Value); };
             nAlert.ValueChanged += delegate { if (!loading) host.SetAlert(xAlert.Checked, (int)nAlert.Value); };
             xIconPercent.CheckedChanged += delegate { if (!loading) host.SetIconPercent(xIconPercent.Checked); };
             nGreen.ValueChanged += delegate { SaveColors(); };
@@ -284,12 +192,17 @@ namespace MouseBatteryTray
                 host.SelectDevice(cMouse.SelectedIndex == 0 ? "" : mouseKeys[cMouse.SelectedIndex - 1]);
             };
             cInterval.SelectedIndexChanged += delegate { if (!loading && cInterval.SelectedIndex >= 0) host.SetInterval(AppSettings.Intervals[cInterval.SelectedIndex]); };
-            bRefresh.Click += delegate { host.RefreshNow(); lLast.Text = Lang.T("Set.Reading"); };
+            bRefresh.Click += delegate { host.RefreshNow(); UpdateStatus(); };
             xAdaptive.CheckedChanged += delegate { if (!loading) host.SetAdaptive(xAdaptive.Checked); };
             xLog.CheckedChanged += delegate { if (!loading) host.SetLogging(xLog.Checked); };
             kLogFolder.LinkClicked += delegate { OpenFolder(Logger.Folder); };
             bClose.Click += delegate { Close(); };
             bCheck.Click += delegate { CheckForUpdate(); };
+            kFooter.LinkClicked += delegate
+            {
+                tabs.Selected = 2;
+                if (updState == UpdateState.Idle || updState == UpdateState.UpToDate || updState == UpdateState.Error) CheckForUpdate();
+            };
             bInstall.Click += delegate { InstallUpdate(); };
             kNotes.LinkClicked += delegate { if (update != null && update.PageUrl.Length > 0) Open(update.PageUrl); };
             kGitHub.LinkClicked += delegate { Open(GitHubUrl); };
@@ -305,50 +218,95 @@ namespace MouseBatteryTray
 
             ApplyTexts();
             LoadValues();
+            ready = true;
             ApplyTheme();
         }
 
         int S(int px) { return (int)Math.Round(px * s); }
 
-        // ---- Layout helpers ----
-        static void Page(TableLayoutPanel t)
+        // ---- Layout ----
+
+        // Number box followed by "%".
+        Panel Percent(NumberBox n)
         {
-            t.ColumnCount = 2;
-            t.AutoSize = true;
-            t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            t.Margin = new Padding(0);
-            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            Panel box = new Panel();
+            Label l = new Label();
+            l.TextAlign = ContentAlignment.MiddleLeft;
+            box.Size = new Size(n.Width + S(20), n.Height);
+            l.SetBounds(n.Width + S(3), 0, S(17), n.Height);
+            box.Controls.Add(n);
+            box.Controls.Add(l);
+            percents.Add(l);
+            return box;
         }
 
-        void Row(Control a, Control b)
+        // Stacks cards from the given position, then stretches the last one of the shorter column.
+        int Columns(int top, Card[] left, Card[] right)
         {
-            int r = target.RowCount++;
-            target.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            target.Controls.Add(a, 0, r);
-            if (b != null) target.Controls.Add(b, 1, r);
-            else target.SetColumnSpan(a, 2);
-        }
-
-        // All pages share one size (the largest), so the window does not jump when switching tabs.
-        // The height is limited to the screen: the pages scroll when they do not fit.
-        void FitPages()
-        {
-            if (closeRow == null) return;
-            Size size = Size.Empty;
-            foreach (Control page in new Control[] { table, styles, about })
+            int w = (S(ContentWidth) - S(Gap)) / 2, end = 0;
+            int[] bottom = new int[2];
+            Card[][] cols = { left, right };
+            for (int c = 0; c < 2; c++)
             {
-                Size p = page.GetPreferredSize(Size.Empty);
-                size = new Size(Math.Max(size.Width, p.Width), Math.Max(size.Height, p.Height));
+                int y = top;
+                foreach (Card card in cols[c])
+                {
+                    int h = card.Arrange(w, s);
+                    card.SetBounds(c * (w + S(Gap)), y, w, h);
+                    y += h + S(Gap);
+                }
+                bottom[c] = y - S(Gap);
+                end = Math.Max(end, bottom[c]);
             }
-            // Everything around the pages: title bar and borders, padding, tabs, Close button.
-            int around = SizeFromClientSize(Size.Empty).Height + Padding.Vertical + tabs.Height + tabs.Margin.Vertical +
-                         closeRow.GetPreferredSize(Size.Empty).Height + closeRow.Margin.Vertical;
-            int max = Math.Max(S(200), WorkArea.Height - around);
-            if (size.Height > max) size = new Size(size.Width + SystemInformation.VerticalScrollBarWidth, max);
-            if (pages.Size != size) pages.Size = size;
+            for (int c = 0; c < 2; c++) cols[c][cols[c].Length - 1].Height += end - bottom[c];
+            return end;
         }
 
+        // Places everything. All pages share one height (the largest), so the window does not jump when switching
+        // tabs; it is limited to the screen, and the pages then scroll.
+        void Arrange()
+        {
+            if (!ready) return;
+            SuspendLayout();
+            int w = S(ContentWidth), gap = S(Gap);
+            pages.AutoScrollPosition = Point.Empty;
+            // The height of a number box follows the font of the style.
+            foreach (Label l in percents) l.Parent.Height = l.Height = l.Parent.Controls[0].Height;
+
+            Size rb = bRefresh.GetPreferredSize(Size.Empty);
+            status.SetBounds(0, 0, w, S(92));
+            bRefresh.SetBounds(w - S(18) - rb.Width, (status.Height - rb.Height) / 2, rb.Width, rb.Height);
+            int general = Columns(status.Height + gap, new Card[] { gGeneral, gReading }, new Card[] { gBattery, gDiag });
+
+            int top = gStyle.Arrange(w, s), cw = (w - 2 * gap) / 3, ch = S(196);
+            gStyle.SetBounds(0, 0, w, top);
+            for (int i = 0; i < cards.Count; i++)
+                cards[i].SetBounds(i % 3 * (cw + gap), top + gap + i / 3 * (ch + gap), cw, ch);
+            int look = top + (cards.Count + 2) / 3 * (ch + gap);
+
+            int info = Columns(0, new Card[] { gUpdates, gAbout }, new Card[] { gCharge });
+            table.SetBounds(0, 0, w, general);
+            styles.SetBounds(0, 0, w, look);
+            about.SetBounds(0, 0, w, info);
+
+            int pad = S(18), y = S(8);
+            tabs.Location = new Point(pad, y);
+            tabs.Width = w;
+            y = tabs.Bottom + S(14);
+            Size cb = bClose.GetPreferredSize(Size.Empty);
+            int bottom = S(14) + cb.Height + S(14);
+            int all = Math.Max(general, Math.Max(look, info));
+            int max = Math.Max(S(200), WorkArea.Height - SizeFromClientSize(Size.Empty).Height - y - bottom);
+            bool scroll = all > max;
+            pages.SetBounds(pad, y, w + (scroll ? SystemInformation.VerticalScrollBarWidth + S(4) : 0), Math.Min(all, max));
+            y = pages.Bottom + S(14);
+            bClose.SetBounds(pad + w - cb.Width, y, cb.Width, cb.Height);
+            Size fs = Draw.Text(kFooter.Text, kFooter.Font, w - cb.Width - gap);
+            kFooter.SetBounds(pad - S(3), y + (cb.Height - fs.Height) / 2, fs.Width + S(8), fs.Height + 1);
+            Size client = new Size(pages.Right + (scroll ? S(8) : pad), y + cb.Height + S(14));
+            if (ClientSize != client) ClientSize = client;
+            ResumeLayout(true);
+        }
         Rectangle WorkArea
         {
             get { return (Visible ? Screen.FromControl(this) : Screen.FromPoint(Cursor.Position)).WorkingArea; }
@@ -390,95 +348,6 @@ namespace MouseBatteryTray
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
-        void Header(Label l, bool spaced)
-        {
-            l.AutoSize = true;
-            l.Font = new Font("Segoe UI Semibold", 10.5f);
-            l.Margin = new Padding(0, S(spaced ? 16 : 4), 0, S(4));
-        }
-
-        Label Caption(Label l)
-        {
-            l.AutoSize = true;
-            l.Anchor = AnchorStyles.Left;
-            l.Margin = new Padding(0, S(6), S(18), S(6));
-            return l;
-        }
-
-        ComboBox Combo(ComboBox c)
-        {
-            c.DropDownStyle = ComboBoxStyle.DropDownList;
-            c.FlatStyle = FlatStyle.Flat;
-            c.Width = S(210);
-            c.Margin = new Padding(0, S(3), 0, S(3));
-            c.HandleCreated += delegate { Theme.ApplyNative(c, true); };
-            c.MouseWheel += KeepValueOnWheel;
-            return c;
-        }
-
-        void Check(CheckBox x)
-        {
-            x.AutoSize = true;
-            x.Anchor = AnchorStyles.Left;
-            x.FlatStyle = FlatStyle.Flat;
-            x.Margin = new Padding(0, S(6), S(18), S(6));
-        }
-
-        void Hint(Label l)
-        {
-            Wrapped(l);
-            l.Margin = new Padding(0, 0, 0, S(4));
-        }
-
-        void Wrapped(Label l)
-        {
-            l.AutoSize = true;
-            l.MaximumSize = new Size(S(440), 0);
-            l.Margin = new Padding(0, S(3), 0, S(3));
-        }
-
-        void Button(Button b)
-        {
-            b.AutoSize = true;
-            b.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            b.FlatStyle = FlatStyle.Flat;
-            b.Padding = new Padding(S(10), S(2), S(10), S(2));
-            b.Margin = new Padding(0, S(6), S(18), S(6));
-            b.Anchor = AnchorStyles.Left;
-        }
-
-        NumericUpDown Spin(NumericUpDown n)
-        {
-            n.Minimum = 0;
-            n.Maximum = 100;
-            n.Increment = 5;
-            n.Width = S(64);
-            n.BorderStyle = BorderStyle.FixedSingle;
-            n.Margin = new Padding(0, S(3), S(4), S(3));
-            n.MouseWheel += KeepValueOnWheel;
-            return n;
-        }
-
-        Label PctLabel(Label l)
-        {
-            l.AutoSize = true;
-            l.Anchor = AnchorStyles.Left;
-            return l;
-        }
-
-        FlowLayoutPanel Flow(params Control[] items)
-        {
-            FlowLayoutPanel f = new FlowLayoutPanel();
-            f.AutoSize = true;
-            f.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            f.WrapContents = false;
-            f.Margin = new Padding(0);
-            f.Padding = new Padding(0);
-            f.Anchor = AnchorStyles.Left;
-            f.Controls.AddRange(items);
-            return f;
-        }
-
         // ---- Texts (called again when the language changes) ----
         void ApplyTexts()
         {
@@ -486,48 +355,55 @@ namespace MouseBatteryTray
             loading = true;
             SuspendLayout();
             Text = Lang.T("Set.Title");
-            hGeneral.Text = Lang.T("Set.General");
+            gGeneral.Title.Text = Lang.T("Set.General");
             lLanguage.Text = Lang.T("Set.Language");
-            lTheme.Text = Lang.T("Set.Theme");
             xStartup.Text = Lang.T("Set.Startup");
-            hBattery.Text = Lang.T("Set.Battery");
-            xAlert.Text = Lang.T("Set.Alert");
-            lPercent.Text = Lang.Pct("").Trim();
-            xIconPercent.Text = Lang.T("Set.IconPercent");
-            lGreen.Text = Lang.T("Set.ColorGreen");
-            lYellow.Text = Lang.T("Set.ColorYellow");
-            lGreenPct.Text = lPercent.Text;
-            lYellowPct.Text = lPercent.Text;
-            lColorHint.Text = Lang.T("Set.ColorHint");
+            gReading.Title.Text = Lang.T("Set.ReadingTitle");
             lMouse.Text = Lang.T("Set.Mouse");
             lMouseHint.Text = Lang.T("Set.MouseHint");
             lInterval.Text = Lang.T("Set.Interval");
-            bRefresh.Text = Lang.T("Set.RefreshNow");
             xAdaptive.Text = Lang.T("Set.Adaptive");
-            hDiag.Text = Lang.T("Set.Diagnostic");
+            gBattery.Title.Text = Lang.T("Set.Battery");
+            xAlert.Text = Lang.T("Set.Alert");
+            lAlert.Text = Lang.T("Set.AlertLevel");
+            xIconPercent.Text = Lang.T("Set.IconPercent");
+            lGreen.Text = Lang.T("Set.ColorGreen");
+            lYellow.Text = Lang.T("Set.ColorYellow");
+            lColorHint.Text = Lang.T("Set.ColorHint");
+            foreach (Label l in percents) l.Text = "%";
+            bRefresh.Text = Lang.T("Menu.Refresh");
+            gDiag.Title.Text = Lang.T("Set.Diagnostic");
             xLog.Text = Lang.T("Set.Log");
             kLogFolder.Text = Lang.T("Set.LogFolder");
             lLogHint.Text = Lang.F("Set.LogHint", Logger.Files, Logger.MaxBytes / (1024 * 1024));
-            hUpdates.Text = Lang.T("Set.Updates");
+            gUpdates.Title.Text = Lang.T("Set.Updates");
             lCurrent.Text = Lang.F("Upd.Current", Updater.Format(Updater.Current));
             bCheck.Text = Lang.T("Upd.Check");
             bInstall.Text = Lang.T("Upd.Install");
             kNotes.Text = Lang.T("Upd.Notes");
-            ShowUpdateState();
-            hAbout.Text = Lang.T("Set.About");
+            gAbout.Title.Text = Lang.T("Set.About");
             lVersion.Text = Lang.T("App.Name") + " — " + Lang.F("About.Version", Updater.Format(Updater.Current));
             kGitHub.Text = Lang.T("About.GitHub");
             lLicense.Text = Lang.T("About.License");
             kLicense.Text = Lang.T("About.ViewLicense");
-            lChargeTitle.Text = Lang.T("About.ChargeTitle");
+            gCharge.Title.Text = Lang.T("About.ChargeTitle");
             lChargeText.Text = Lang.T("About.ChargeText");
             lUnofficial.Text = Lang.T("About.Unofficial");
             bClose.Text = Lang.T("Set.Close");
             tabs.SetItems(new string[] { Lang.T("Set.TabGeneral"), Lang.T("Set.TabStyles"), Lang.T("Set.TabAbout") });
-            hStyle.Text = Lang.T("Set.Style");
+            gStyle.Title.Text = Lang.T("Set.Style");
+            lTheme.Text = Lang.T("Set.Theme");
             xEffects.Text = Lang.T("Set.Effects");
             lEffectsHint.Text = Lang.T("Set.EffectsHint");
-            foreach (StyleCard card in cards)
+            // Names read by screen readers.
+            cLanguage.AccessibleName = lLanguage.Text;
+            cMouse.AccessibleName = lMouse.Text;
+            cInterval.AccessibleName = lInterval.Text;
+            cTheme.AccessibleName = lTheme.Text;
+            nAlert.AccessibleName = lAlert.Text;
+            nGreen.AccessibleName = lGreen.Text;
+            nYellow.AccessibleName = lYellow.Text;
+            ShowUpdateState();            foreach (StyleCard card in cards)
             {
                 card.Title = Lang.T("Style." + card.Key);
                 card.Description = Lang.T("Style." + card.Key + ".Desc");
@@ -543,10 +419,12 @@ namespace MouseBatteryTray
             foreach (int sec in AppSettings.Intervals)
                 intervals.Add(sec < 60 ? Lang.F("Interval.Sec", sec) : Lang.F("Interval.Min", sec / 60));
             Fill(cInterval, intervals.ToArray());
+            mouseKeys.Clear();      // the list also holds translated texts
+            cMouse.Items.Clear();
             FillMice();
-            UpdateLastReading();
+            UpdateStatus();
             ResumeLayout(true);
-            FitPages();
+            Arrange();
             loading = was;
         }
 
@@ -561,42 +439,61 @@ namespace MouseBatteryTray
             c.EndUpdate();
         }
 
+        // Rebuilt only when a mouse appeared: an open list must not flicker after each reading.
         void FillMice()
         {
-            mouseKeys.Clear();
+            List<string> keys = new List<string>();
             List<string> names = new List<string>();
             names.Add(Lang.T("Menu.Automatic"));
             foreach (DeviceTrack t in host.Tracks)
             {
-                mouseKeys.Add(t.Key);
+                keys.Add(t.Key);
                 names.Add(t.Name);
             }
             // Saved choice not seen since the app started: list it too, so the box shows the real setting.
-            if (host.SelectedKey.Length > 0 && !mouseKeys.Contains(host.SelectedKey))
+            if (host.SelectedKey.Length > 0 && !keys.Contains(host.SelectedKey))
             {
-                mouseKeys.Add(host.SelectedKey);
+                keys.Add(host.SelectedKey);
                 names.Add(Lang.F("Menu.MouseAbsent", DeviceTrack.NameFromKey(host.SelectedKey)));
             }
-            cMouse.BeginUpdate();
-            cMouse.Items.Clear();
-            cMouse.Items.AddRange(names.ToArray());
+            bool same = cMouse.Items.Count == names.Count;
+            for (int i = 0; same && i < names.Count; i++) same = (string)cMouse.Items[i] == names[i] && (i == 0 || mouseKeys[i - 1] == keys[i - 1]);
+            if (!same)
+            {
+                mouseKeys.Clear();
+                mouseKeys.AddRange(keys);
+                cMouse.BeginUpdate();
+                cMouse.Items.Clear();
+                cMouse.Items.AddRange(names.ToArray());
+                cMouse.EndUpdate();
+            }
             int index = mouseKeys.IndexOf(host.SelectedKey);
             cMouse.SelectedIndex = host.SelectedKey.Length == 0 || index < 0 ? 0 : index + 1;
-            cMouse.EndUpdate();
             bool several = host.Tracks.Count > 1 || host.SelectedKey.Length > 0;
+            if (cMouse.Enabled == several && ready) return;
             cMouse.Enabled = several;
-            lMouseHint.Visible = !several;
+            gReading.ShowRow(lMouseHint, !several);
+            Arrange();
         }
 
-        void UpdateLastReading()
+        void EnableAlert()
         {
-            if (host.Busy) lLast.Text = Lang.T("Set.Reading");
-            else if (host.LastRefresh == DateTime.MinValue) lLast.Text = Lang.T("Set.NoReading");
-            else if (host.NextRefresh > DateTime.Now)
-                lLast.Text = Lang.F("Set.LastNext", host.LastRefresh.ToString("HH:mm:ss"), host.NextRefresh.ToString("HH:mm:ss"));
-            else lLast.Text = Lang.F("Set.LastReading", host.LastRefresh.ToString("HH:mm:ss"));
+            nAlert.Enabled = xAlert.Checked;
+            lAlert.ForeColor = xAlert.Checked ? Theme.Fg : Theme.Sub;
         }
 
+        // Status card: displayed mouse, last and next reading.
+        void UpdateStatus()
+        {
+            status.Current = host.Current;
+            status.Track = host.CurrentTrack;
+            if (host.Busy) status.Times = Lang.T("Set.Reading");
+            else if (host.LastRefresh == DateTime.MinValue) status.Times = Lang.T("Set.NoReading");
+            else if (host.NextRefresh > DateTime.Now)
+                status.Times = Lang.F("Set.LastNext", host.LastRefresh.ToString("HH:mm:ss"), host.NextRefresh.ToString("HH:mm:ss"));
+            else status.Times = Lang.F("Set.LastReading", host.LastRefresh.ToString("HH:mm:ss"));
+            status.Invalidate();
+        }
         // ---- Updates ----
         void ShowUpdateState()
         {
@@ -611,10 +508,15 @@ namespace MouseBatteryTray
             }
             bool available = updState == UpdateState.Available || updState == UpdateState.Downloading;
             bInstall.Visible = available;
-            kNotes.Visible = available && update != null && update.PageUrl.Length > 0;
+            gUpdates.ShowRow(lUpdate, lUpdate.Text.Length > 0);
+            gUpdates.ShowRow(kNotes, available && update != null && update.PageUrl.Length > 0);
             bInstall.Enabled = updState == UpdateState.Available;
             bCheck.Enabled = updState != UpdateState.Checking && updState != UpdateState.Downloading;
-            FitPages();
+            string version = Lang.F("About.Version", Updater.Format(Updater.Current)) + "  ·  ";
+            string link = updState == UpdateState.Idle || updState == UpdateState.Error ? Lang.T("Upd.Check") : lUpdate.Text;
+            kFooter.Text = version + link;
+            kFooter.LinkArea = new LinkArea(version.Length, link.Length);
+            Arrange();
         }
 
         void SetUpdateState(UpdateState state)
@@ -705,7 +607,7 @@ namespace MouseBatteryTray
             xStartup.Checked = AppSettings.StartupEnabled();
             xAlert.Checked = AppSettings.AlertEnabled;
             nAlert.Value = AppSettings.AlertLevel;
-            nAlert.Enabled = xAlert.Checked;
+            EnableAlert();
             xIconPercent.Checked = AppSettings.IconPercent;
             // A reading may finish while a level is being typed: touching the ranges would replace the typed text.
             if (!Typing(nGreen, AppSettings.GreenLevel) && !Typing(nYellow, AppSettings.YellowLevel))
@@ -725,8 +627,7 @@ namespace MouseBatteryTray
             xEffects.Checked = Theme.Effects;
             foreach (StyleCard card in cards) card.Selected = card.Key == Theme.Style;
             FillMice();
-            UpdateLastReading();
-            FitPages();
+            UpdateStatus();
             loading = was;
         }
 
@@ -735,58 +636,36 @@ namespace MouseBatteryTray
         {
             Palette p = Theme.P;
             SuspendLayout();
-            Font = Theme.MakeFont(p.BodyFont, 9f);
-            foreach (Label h in new Label[] { hGeneral, hBattery, hDiag, hUpdates, hAbout, hStyle })
-                h.Font = Theme.MakeFont(p.HeaderFont, p.HeaderSize);
-            lChargeTitle.Font = Theme.MakeFont(p.Style == "metro" ? "Segoe UI Semilight" : "Segoe UI Semibold", 9f);
+            Font = Theme.SharedFont(p.BodyFont, 9f);
+            Font head = Theme.SharedFont(p.HeaderFont, p.HeaderSize);
+            foreach (Card c in new Card[] { gGeneral, gReading, gBattery, gDiag, gStyle, gUpdates, gAbout, gCharge }) c.Title.Font = head;
             BackColor = p.Bg;
             ForeColor = p.Fg;
-            Style(this);
-            foreach (Label h in new Label[] { hGeneral, hBattery, hDiag, hUpdates, hAbout, hStyle })
-                h.ForeColor = p.HeaderFg;
-            foreach (Label l in new Label[] { lColorHint, lMouseHint,lChargeText, lUnofficial, lLast, lVersion, lLicense, lUpdate, lLogHint, lEffectsHint })
-                l.ForeColor = p.Sub;
+            Style(this, p.Bg);
+            EnableAlert();
             tabs.Measure();
             ResumeLayout(true);
-            FitPages();
+            Arrange();
             Theme.ApplyTitleBar(this);
             Theme.ApplyNative(pages, false);
             Invalidate(true);
         }
 
-        void Style(Control parent)
+        // back: colour behind the controls of this parent (page or card).
+        void Style(Control parent, Color back)
         {
+            Palette p = Theme.P;
             foreach (Control c in parent.Controls)
             {
-                c.ForeColor = Theme.Fg;
-                if (c is ComboBox || c is NumericUpDown)
-                {
-                    c.BackColor = Theme.Surface;
-                    Theme.ApplyNative(c, c is ComboBox);
-                }
-                else if (c is Button)
-                {
-                    c.BackColor = Theme.Surface;    // StyledButton draws itself from Theme.P
-                    c.Invalidate();
-                }
-                else if (c is CheckBox)
-                {
-                    c.BackColor = Theme.Bg;
-                    ((CheckBox)c).FlatAppearance.BorderColor = Theme.Sub;
-                }
-                else if (c is LinkLabel)
-                {
-                    LinkLabel k = (LinkLabel)c;
-                    k.BackColor = Theme.Bg;
-                    k.LinkColor = Theme.Accent;
-                    k.ActiveLinkColor = Theme.Accent;
-                    k.VisitedLinkColor = Theme.Accent;
-                }
-                else c.BackColor = Theme.Bg;
-                Style(c);
+                Card card = parent as Card;
+                c.ForeColor = card != null && c == card.Title ? p.HeaderFg : (c.Tag as string) == "hint" || c == kFooter ? p.Sub : p.Fg;
+                c.BackColor = c is Card || c is StatusCard ? p.Surface : c is ComboBox || c is NumericUpDown ? p.Input : back;
+                if (c is ComboBox) Theme.ApplyNative(c, true);
+                LinkLabel k = c as LinkLabel;
+                if (k != null) k.LinkColor = k.ActiveLinkColor = k.VisitedLinkColor = p.Accent;
+                if (!(c is NumericUpDown)) Style(c, c.BackColor);     // the number box colours its own parts
             }
         }
-
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);

@@ -102,7 +102,9 @@ namespace MouseBatteryTray
                 "Utilisés par Fluent Design, Liquid Glass et Aero. Mica nécessite Windows 11. Si les effets sont désactivés ici ou dans Windows, un fond opaque est utilisé." },
             new[] { "Set.Startup", "Start with Windows", "Démarrer avec Windows" },
             new[] { "Set.Battery", "Battery", "Batterie" },
-            new[] { "Set.Alert", "Low battery alert below", "Alerte batterie faible sous" },
+            new[] { "Set.Alert", "Low battery alert", "Alerte batterie faible" },
+            new[] { "Set.AlertLevel", "Alert below", "Alerter sous" },
+            new[] { "Set.ReadingTitle", "Mouse reading", "Lecture de la souris" },
             new[] { "Set.IconPercent", "Show the percentage on the tray icon", "Afficher le pourcentage sur l'icône" },
             new[] { "Set.ColorGreen", "Green icon from", "Icône verte à partir de" },
             new[] { "Set.ColorYellow", "Yellow icon from", "Icône jaune à partir de" },
@@ -113,11 +115,10 @@ namespace MouseBatteryTray
             new[] { "Set.Interval", "Read the mouse every", "Lire la souris toutes les" },
             new[] { "Interval.Sec", "{0} s", "{0} s" },
             new[] { "Interval.Min", "{0} min", "{0} min" },
-            new[] { "Set.RefreshNow", "Refresh now", "Actualiser maintenant" },
             new[] { "Set.Reading", "Reading…", "Lecture en cours…" },
             new[] { "Set.LastReading", "Last reading: {0}", "Dernière lecture : {0}" },
             new[] { "Set.NoReading", "No reading yet", "Aucune lecture pour l'instant" },
-            new[] { "Set.LastNext", "Last reading: {0}\nNext around {1}", "Dernière lecture : {0}\nProchaine vers {1}" },
+            new[] { "Set.LastNext", "Last reading: {0}  ·  next around {1}", "Dernière lecture : {0}  ·  prochaine vers {1}" },
             new[] { "Set.Adaptive", "Read less often while the level does not change", "Lire moins souvent quand le niveau ne bouge pas" },
             new[] { "Set.Diagnostic", "Diagnostic", "Diagnostic" },
             new[] { "Set.Log", "Write a diagnostic log", "Enregistrer un journal de diagnostic" },
@@ -219,6 +220,12 @@ namespace MouseBatteryTray
 
         public static string Pct(int value) { return Pct(value.ToString(Culture)); }
         public static string Pct(string value) { return Code == "fr" ? value + " %" : value + "%"; }
+
+        // Time of a reading, with the day when it is not today.
+        public static string When(DateTime t)
+        {
+            return t.Date == DateTime.Today ? t.ToString("HH:mm:ss") : t.ToString("ddd d MMM, HH:mm", Culture);
+        }
 
         // Connection types are stored in English by the device code; translate them for display.
         public static string Connection(string raw)

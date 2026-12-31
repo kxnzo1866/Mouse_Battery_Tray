@@ -5,7 +5,10 @@
 # MBT_SIGN_CERT to the SHA-1 thumbprint of an Authenticode code-signing certificate installed in the
 # current user's store (Cert:\CurrentUser\My). The exe, the installer and its uninstaller are then signed
 # and timestamped with signtool.exe (Windows SDK). Without it, everything is built unsigned as before.
-param([switch]$Setup)
+#
+# With -Rust, builds the Rust version (rust\ folder, requires https://rustup.rs) into dist\rust\ instead; with -Setup its
+# installer is named MouseBatteryTray-Setup-<version>-rust.exe. The C# version and its installer are left untouched.
+param([switch]$Setup, [switch]$Rust)
 
 $signtool = $null
 $certThumb = $env:MBT_SIGN_CERT
@@ -16,16 +19,31 @@ if ($certThumb) {
     if (-not $signtool) { Write-Error "MBT_SIGN_CERT is set but signtool.exe (Windows SDK) was not found."; exit 1 }
 }
 
-$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc /nologo /codepage:65001 /optimize+ /target:winexe /out:"$PSScriptRoot\MouseBatteryTray.exe" `
-    /win32icon:"$PSScriptRoot\app.ico" `
-    /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll `
-    "$PSScriptRoot\src\*.cs"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($Rust) {
+    $cargo = Get-Command cargo -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+    if (-not $cargo) { $cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe" }
+    if (-not (Test-Path $cargo)) { Write-Error "Rust was not found. Install it from https://rustup.rs"; exit 1 }
+    Push-Location "$PSScriptRoot\rust"
+    & $cargo build --release --locked --quiet
+    $code = $LASTEXITCODE
+    Pop-Location
+    if ($code -ne 0) { exit $code }
+    New-Item -ItemType Directory -Force "$PSScriptRoot\dist\rust" | Out-Null
+    $exe = "$PSScriptRoot\dist\rust\MouseBatteryTray.exe"
+    Copy-Item "$PSScriptRoot\rust\target\release\MouseBatteryTray.exe" $exe -Force -ErrorAction Stop
+} else {
+    $exe = "$PSScriptRoot\MouseBatteryTray.exe"
+    $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+    & $csc /nologo /codepage:65001 /optimize+ /target:winexe /out:$exe `
+        /win32icon:"$PSScriptRoot\app.ico" `
+        /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll `
+        "$PSScriptRoot\src\*.cs"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 "OK: MouseBatteryTray.exe"
 
 if ($signtool) {
-    & $signtool sign /sha1 $certThumb /fd sha256 /tr $timestampUrl /td sha256 "$PSScriptRoot\MouseBatteryTray.exe"
+    & $signtool sign /sha1 $certThumb /fd sha256 /tr $timestampUrl /td sha256 $exe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     "OK: MouseBatteryTray.exe signed"
 }
@@ -37,12 +55,14 @@ if ($Setup) {
         "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $iscc) { Write-Error "Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php"; exit 1 }
+    $options = @()
+    if ($Rust) { $options = "/DExeDir=$PSScriptRoot\dist\rust", "/DNameSuffix=-rust" }
     if ($signtool) {
         # $f is replaced by Inno Setup with the file to sign (installer, uninstaller).
         $signCmd = "signcmd=`"$signtool`" sign /sha1 $certThumb /fd sha256 /tr $timestampUrl /td sha256 `$f"
-        & $iscc /Q /DSign=1 "/S$signCmd" "$PSScriptRoot\installer\setup.iss"
+        & $iscc /Q /DSign=1 "/S$signCmd" $options "$PSScriptRoot\installer\setup.iss"
     } else {
-        & $iscc /Q "$PSScriptRoot\installer\setup.iss"
+        & $iscc /Q $options "$PSScriptRoot\installer\setup.iss"
     }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     if ($signtool) { "OK: signed installer written to dist\" } else { "OK: installer written to dist\" }

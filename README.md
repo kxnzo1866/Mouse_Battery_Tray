@@ -13,7 +13,7 @@ Shows the battery level of a wireless **Pulsar** or **Logitech** mouse in the Wi
 - **Battery-shaped icon** that fills according to the level: green, then orange, then red (thresholds adjustable in the settings, 50% and 20% by default). It turns blue with a lightning bolt while charging.
 - **Percentage on the icon** (optional): the level is drawn as digits in the icon, with a thin colored bar below, so there is no need to hover it. Digits turn red below the yellow threshold.
 - **Left click**: details window (mouse name, percentage, status, voltage, connection type, time of the last reading). The gear in its top-right corner opens the settings.
-- **Right click**: show details, refresh, mouse to display, settings, start with Windows, low battery alert, percentage on the icon, exit.
+- **Right click**: battery and name of the displayed mouse, show details, refresh, mouse to display, settings, start with Windows, low battery alert, percentage on the icon, exit.
 - **Several mice**: the icon shows the first mouse that answers; when more than one is detected, pick the one to display from the right-click menu or the settings. The low battery alert works for every detected mouse.
 - **English and French**, **light, dark or system theme** (see [Settings](#settings)).
 - **Six visual styles**: Classic, Fluent Design (Windows 11), Liquid Glass, Material You, Metro (Windows 8) and Aero (Windows 7), with real Acrylic blur and Mica on Windows 11 (see [Visual styles](#visual-styles)).
@@ -21,7 +21,7 @@ Shows the battery level of a wireless **Pulsar** or **Logitech** mouse in the Wi
 
 ## Settings
 
-Open them with the gear of the details window, or with **Settings…** in the right-click menu. It is a normal window with its own taskbar button and three tabs, **General**, **Styles** and **About** (Ctrl+Tab switches between them; the pages scroll when the screen is too small); closing it does not stop the app. Every change applies at once:
+Open them with the gear of the details window, or with **Settings…** in the right-click menu. It is a normal window with its own taskbar button and three tabs, **General**, **Styles** and **About** (Ctrl+Tab switches between them; the pages scroll when the screen is too small). The options are grouped in cards, and the bottom of the window always shows the version with a link to check for updates. Closing it does not stop the app. Every change applies at once:
 
 | Setting | Tab | Choices |
 | --- | --- | --- |
@@ -38,11 +38,11 @@ Open them with the gear of the details window, or with **Settings…** in the ri
 | Read less often while the level does not change | General | On by default (see [When the mouse is read](#when-the-mouse-is-read)) |
 | Write a diagnostic log | General | Off by default (see [Reporting a problem](#reporting-a-problem)) |
 
-The settings window also has a **Refresh now** button and an **About** tab (updates, version, GitHub page, license, and why the level is off while charging).
+The **General** tab starts with the displayed mouse: level, status, last and next reading, and a **Refresh** button. The window also has an **About** tab (updates, version, GitHub page, license, and why the level is off while charging).
 
 ### Visual styles
 
-The style applies to the details window, the settings window (buttons, tabs, title bar) and the right-click menu, in light and dark mode.
+The style applies to the details window, the settings window (cards, switches, lists, buttons, tabs, title bar) and the right-click menu, in light and dark mode.
 
 | Style | Look |
 | --- | --- |
@@ -157,6 +157,14 @@ $env:MBT_SIGN_CERT = "<certificate SHA-1 thumbprint>"
 .\build.ps1 -Setup
 ```
 
+The `rust/` folder holds a rewrite of the whole app in Rust: same features, same settings, no .NET needed. To build it, install [Rust](https://rustup.rs) and run (result in `dist\rust\`; add `-Setup` for its installer):
+
+```powershell
+.\build.ps1 -Rust
+```
+
+Its tests run with `cargo test` in `rust/`. `cargo test live -- --ignored` also uses the whole app like a person would, and shows its windows for a few seconds.
+
 | File | Purpose |
 | --- | --- |
 | `src/MouseBatteryTray.cs` | Mouse detection, Pulsar and Logitech HID++ protocols |
@@ -170,8 +178,10 @@ $env:MBT_SIGN_CERT = "<certificate SHA-1 thumbprint>"
 | `src/Lang.cs` | All the texts, in English and French |
 | `src/Theme.cs` | Light / dark theme, title bar, right-click menu drawing |
 | `src/Styles.cs` | Visual styles (colours, fonts, shapes), Acrylic / DWM calls, styled buttons, tabs and style cards |
+| `src/Controls.cs` | Controls drawn in the current style: switches, lists, number boxes, cards |
 | `src/Ui.cs` | Tray icon, gear and sample wallpaper drawing |
 | `src/Program.cs` | Entry point, diagnostic and preview modes |
+| `rust/` | The same app written in Rust |
 | `build.ps1` | Builds the exe and the installer |
 | `installer/setup.iss` | Installer script |
 | `tools/make-icon.ps1` | Generates `app.ico` |

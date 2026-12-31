@@ -48,6 +48,8 @@ namespace MouseBatteryTray
             // Preview mode: MouseBatteryTray.exe --preview file.png draws the icons and the window into an image.
             if (args.Length > 1 && args[0] == "--preview")
             {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
                 using (Bitmap sheet = new Bitmap(760, 820))
                 {
                     using (Graphics g = Graphics.FromImage(sheet))
@@ -190,7 +192,7 @@ namespace MouseBatteryTray
                             {
                                 f.ShowTab(tab);
                                 Application.DoEvents();
-                                Bitmap bm = new Bitmap(f.ClientSize.Width, f.ClientSize.Height);
+                                Bitmap bm = new Bitmap(f.Width, f.Height);
                                 f.DrawToBitmap(bm, new Rectangle(Point.Empty, bm.Size));
                                 shots.Add(bm);
                             }
@@ -230,6 +232,19 @@ namespace MouseBatteryTray
         class PreviewHost : IAppHost
         {
             readonly List<DeviceTrack> tracks = new List<DeviceTrack>();
+            readonly Reading reading = new Reading();
+            readonly DeviceTrack track = new DeviceTrack();
+
+            public PreviewHost()
+            {
+                reading.State = MouseState.Ok;
+                reading.Percent = 72;
+                reading.Name = track.Name = "Logitech PRO X SUPERLIGHT";
+                track.LastOk = track.LastTrusted = reading;
+            }
+
+            public Reading Current { get { return reading; } }
+            public DeviceTrack CurrentTrack { get { return track; } }
             public List<DeviceTrack> Tracks { get { return tracks; } }
             public string SelectedKey { get { return ""; } }
             public DateTime LastRefresh { get { return DateTime.Now; } }
